@@ -41,11 +41,33 @@ remagic install paperterm
 The app is installed at `/home/root/xovi/exthome/appload/paperterm/`. Open it
 from AppLoad. Run `exit` or use AppLoad's top-center close gesture to leave.
 
+That installs the published release. For a version with changes that are not
+released yet, such as a fork's, build it yourself: see [Building](#building).
+
 ## Hiding the keyboard
 
 Tap `kbd` (bottom-right key) to collapse the on-screen keyboard into a slim
-"show keyboard" bar and give its space to the terminal; tap the bar to bring
-it back. Useful with a physical keyboard.
+bar and give its space to the terminal; tap `kbd` again, in the same corner,
+to bring it back. `pgup`, `pgdn` and `rfsh` stay where they are too. Useful
+with a physical keyboard.
+
+The bar also has `font -` and `font +`, which step the terminal through five
+font sizes (12x24, 16x32, 20x40, 24x48, 32x64; 20x40 is the 16x32 font
+stretched and 24x48 the 12x24 font with its pixels doubled), and
+`dark` / `light`, which switches the whole screen between
+black-on-white and white-on-black. Neither is remembered: the next start is
+light again, in the `PAPERTERM_FONT` size (default 16x32).
+
+## Colours
+
+The Paper Pro's panel is a colour one, but in the fast refresh mode PaperTerm
+uses for typing it shows no colour: every colour comes out as an unsteady
+grey, as light as the colour is bright, so cyan or green text all but
+disappears. So PaperTerm draws in black and white only. Text of any colour is
+full-contrast ink on the page; a coloured or strongly contrasting background
+becomes a solid block with reversed text, so highlights and bars still stand
+out. Set `"PAPERTERM_COLORS": "exact"` in the manifest's `environment` to get
+the colours programs ask for instead.
 
 ## Orientation
 
@@ -69,8 +91,21 @@ cargo build --release --target aarch64-unknown-linux-gnu
 ./make-bundle.sh
 ```
 
+On macOS, [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) does
+the job of the cross-toolchain (`brew install rustup cargo-zigbuild`, then
+`rustup target add aarch64-unknown-linux-gnu`): run `cargo zigbuild` in place
+of `cargo build` above.
+
 The device uses glibc 2.39. The staged app is written to `dist/paperterm/` and
-can be installed locally with `remagic install ./dist/paperterm`.
+can be installed locally with `remagic install ./dist/paperterm`, or by copying
+it to the tablet over USB and restarting PaperTerm:
+
+```sh
+scp -r dist/paperterm root@10.11.99.1:/home/root/xovi/exthome/appload/
+```
+
+AppLoad reads the manifest when it starts, so a changed
+`external.manifest.json` also needs AppLoad's reload button.
 
 ---
 

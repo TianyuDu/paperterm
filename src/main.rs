@@ -30,12 +30,24 @@ use crate::render::{Canvas, TermArea};
 const SCREEN_W: usize = 1620;
 const SCREEN_H: usize = 2160;
 const OSK_H: usize = 460;
-/// Height of the "show keyboard" bar left when the keyboard is hidden.
+/// Height of the bar left when the keyboard is hidden.
 const OSK_BAR_H: usize = 96;
 
-const FONT_16X32: &[u8] = include_bytes!("../fonts/spleen-16x32.psfu");
 const FONT_12X24: &[u8] = include_bytes!("../fonts/spleen-12x24.psfu");
+const FONT_16X32: &[u8] = include_bytes!("../fonts/spleen-16x32.psfu");
 const FONT_32X64: &[u8] = include_bytes!("../fonts/spleen-32x64.psfu");
+
+/// The font sizes, smallest to largest, as (font, scale as a fraction). Spleen
+/// has nothing between 16x32 and 32x64, so 20x40 is its 16x32 stretched by 5/4
+/// and 24x48 its 12x24 with every pixel doubled.
+/// PAPERTERM_FONT picks the size to start with; the bar's keys step through them.
+const FONTS: [(&[u8], (usize, usize)); 5] = [
+    (FONT_12X24, (1, 1)),
+    (FONT_16X32, (1, 1)),
+    (FONT_16X32, (5, 4)),
+    (FONT_12X24, (2, 1)),
+    (FONT_32X64, (1, 1)),
+];
 
 #[derive(Clone)]
 struct Listener(mpsc::Sender<Event>);
@@ -98,10 +110,25 @@ impl DirtyRegion {
     }
 }
 
+/// What the keys on the bar (and `kbd`) change while PaperTerm runs.
+#[derive(Clone, Copy)]
+struct Settings {
+    /// Index into `FONTS`.
+    font: usize,
+    kbd_hidden: bool,
+    dark: bool,
+}
+
 /// Lay out a `w` x `h` screen: terminal on top, OSK band (or, with the
-/// keyboard hidden, just its "show" bar) at the bottom.
-fn layout(w: usize, h: usize, font: &font::Psf2Font, kbd_hidden: bool) -> (TermArea, osk::Osk) {
-    let osk_h = if kbd_hidden { OSK_BAR_H } else { OSK_H };
+/// keyboard hidden, just its bar) at the bottom.
+fn layout(
+    w: usize,
+    h: usize,
+    s: Settings,
+) -> std::io::Result<(font::Psf2Font, TermArea, osk::Osk)> {
+    let (data, scale) = FONTS[s.font];
+    let font = font::Psf2Font::parse(data, scale).map_err(std::io::Error::other)?;
+    let osk_h = if s.kbd_hidden { OSK_BAR_H } else { OSK_H };
     let term_h = h - osk_h;
     let area = TermArea {
         cols: w / font.width,
@@ -111,7 +138,12 @@ fn layout(w: usize, h: usize, font: &font::Psf2Font, kbd_hidden: bool) -> (TermA
         x0: (w % font.width) / 2,
         y0: 0,
     };
-    (area, osk::Osk::new(w, term_h, osk_h, kbd_hidden))
+    let kbd = if s.kbd_hidden {
+        osk::Osk::bar(w, term_h, osk_h, s.font > 0, s.font + 1 < FONTS.len(), s.dark)
+    } else {
+        osk::Osk::new(w, term_h, osk_h)
+    };
+    Ok((font, area, kbd))
 }
 
 fn window_size(area: &TermArea) -> WindowSize {
@@ -156,20 +188,24 @@ fn run() -> std::io::Result<()> {
         return Ok(());
     }
 
-    let font_data: &[u8] = match std::env::var("PAPERTERM_FONT").as_deref() {
-        Ok("12x24") => FONT_12X24,
-        Ok("32x64") => FONT_32X64,
-        _ => FONT_16X32,
+    let mut settings = Settings {
+        font: match std::env::var("PAPERTERM_FONT").as_deref() {
+            Ok("12x24") => 0,
+            Ok("20x40") => 2,
+            Ok("24x48") => 3,
+            Ok("32x64") => 4,
+            _ => 1,
+        },
+        kbd_hidden: false,
+        dark: false,
     };
-    let font = font::Psf2Font::parse(font_data).map_err(std::io::Error::other)?;
 
     // Fixed landscape asks the server for a 2160x1620 framebuffer. Otherwise
     // we take the native portrait one and follow the rotation it reports.
     let landscape = std::env::var("PAPERTERM_ORIENTATION").as_deref() == Ok("landscape");
     let (fb_w, fb_h) = if landscape { (SCREEN_H, SCREEN_W) } else { (SCREEN_W, SCREEN_H) };
-    let mut canvas = Canvas::new(fb_w, fb_h);
-    let mut kbd_hidden = false;
-    let (mut area, mut kbd) = layout(fb_w, fb_h, &font, kbd_hidden);
+    let mut canvas = Canvas::new(fb_w, fb_h, settings.dark);
+    let (mut font, mut area, mut kbd) = layout(fb_w, fb_h, settings)?;
     eprintln!(
         "paperterm: starting, {}x{} cells, font {}x{}, key {}",
         area.cols, area.rows, font.width, font.height, key
@@ -219,7 +255,10 @@ fn run() -> std::io::Result<()> {
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&sigterm))?;
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&sigterm))?;
 
-    let palette = palette::Palette::new();
+    // PAPERTERM_COLORS=exact draws the colours programs ask for; the default
+    // is black and white only, which is all the panel shows well at this speed.
+    let exact_colors = std::env::var("PAPERTERM_COLORS").as_deref() == Ok("exact");
+    let mut palette = palette::Palette::new(settings.dark, exact_colors);
 
     // Initial paint: white screen, keyboard, full update.
     kbd.draw_all(&mut canvas, &font);
@@ -229,6 +268,7 @@ fn run() -> std::io::Result<()> {
     let mut events = Events::with_capacity(NonZeroUsize::new(32).unwrap());
     let mut buf = [0u8; 65536];
     let mut activity = true; // force first render
+    let mut repaint = false; // redraw every terminal line, not just damaged ones
     let mut dirty = DirtyRegion::default();
     // Touch-drag scrolling state on the terminal area.
     let mut drag: Option<(i32, i32)> = None; // (dev_id, last_y)
@@ -272,21 +312,33 @@ fn run() -> std::io::Result<()> {
                             &area, &mut dirty, &mut drag, &mut activity,
                         )?;
                     }
-                    // The window was rotated or the keyboard shown/hidden:
-                    // re-lay-out if the terminal changed shape, and repaint
-                    // everything (a half turn only needs the repaint).
-                    if client.rotation != rotation || kbd.toggle_requested {
+                    // The window was rotated, or a key asked to show/hide the
+                    // keyboard, change the font size or switch dark mode:
+                    // lay the screen out again if anything but a half turn
+                    // changed, and repaint everything.
+                    let request = kbd.request.take();
+                    if client.rotation != rotation || request.is_some() {
                         rotation = client.rotation;
+                        match request {
+                            Some(osk::Request::ToggleKbd) => settings.kbd_hidden = !settings.kbd_hidden,
+                            Some(osk::Request::FontStep(step)) => {
+                                let font = settings.font.saturating_add_signed(step);
+                                settings.font = font.min(FONTS.len() - 1);
+                            }
+                            Some(osk::Request::ToggleDark) => settings.dark = !settings.dark,
+                            None => {}
+                        }
                         let (w, h) = client.logical_size();
-                        if (w, h) != (canvas.w, canvas.h) || kbd.toggle_requested {
-                            kbd_hidden ^= kbd.toggle_requested;
-                            canvas = Canvas::new(w, h);
-                            (area, kbd) = layout(w, h, &font, kbd_hidden);
+                        if (w, h) != (canvas.w, canvas.h) || request.is_some() {
+                            canvas = Canvas::new(w, h, settings.dark);
+                            palette = palette::Palette::new(settings.dark, exact_colors);
+                            (font, area, kbd) = layout(w, h, settings)?;
                             term.resize(GridSize { cols: area.cols, lines: area.rows });
                             pty.on_resize(window_size(&area));
                             kbd.draw_all(&mut canvas, &font);
                             drag = None;
                             activity = true;
+                            repaint = true;
                         }
                         dirty.add(0, 0, w, h);
                     }
@@ -308,10 +360,11 @@ fn run() -> std::io::Result<()> {
         if activity {
             activity = false;
             let damage: Option<Vec<LineDamageBounds>> = match term.damage() {
-                TermDamage::Full => None,
-                TermDamage::Partial(it) => Some(it.collect()),
+                TermDamage::Partial(it) if !repaint => Some(it.collect()),
+                _ => None,
             };
             term.reset_damage();
+            repaint = false;
 
             let fb = &mut canvas;
             match damage {
@@ -453,6 +506,8 @@ fn write_pty(pty: &mut tty::Pty, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alacritty_terminal::term::color::Colors;
+    use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
     /// Set PAPERTERM_TEST_DUMP to a directory to save each screen as raw RGB565.
     fn dump(canvas: &Canvas, name: &str) {
@@ -461,37 +516,186 @@ mod tests {
         }
     }
 
+    /// Units in the keyboard's bottom row, which the bar lines up with.
+    const BOTTOM_ROW_UNITS: f32 = 16.2;
+
+    /// A point just inside the bar key that starts `units` from the left.
+    fn bar_key_x(w: usize, units: f32) -> i32 {
+        (w as f32 * units / BOTTOM_ROW_UNITS) as i32 + 10
+    }
+
     #[test]
     fn kbd_key_hides_and_bar_shows_keyboard() {
-        let font = font::Psf2Font::parse(FONT_32X64).unwrap();
         for (w, h) in [(SCREEN_W, SCREEN_H), (SCREEN_H, SCREEN_W)] {
             let (corner_x, corner_y) = (w as i32 - 10, h as i32 - 10);
-            let mut canvas = Canvas::new(w, h);
-            let (shown, mut kbd) = layout(w, h, &font, false);
+            let mut s = Settings { font: 4, kbd_hidden: false, dark: false };
+            let mut canvas = Canvas::new(w, h, s.dark);
+            let (font, shown, mut kbd) = layout(w, h, s).unwrap();
             kbd.draw_all(&mut canvas, &font);
             dump(&canvas, "shown");
 
             // An ordinary key types and does not toggle.
             assert!(!kbd.press(0, 10, corner_y, &mut canvas, &font).is_empty());
             kbd.release(0, &mut canvas, &font);
-            assert!(!kbd.toggle_requested);
+            assert_eq!(kbd.request, None);
             // The bottom-right `kbd` key asks to hide and sends nothing.
             assert!(kbd.press(0, corner_x, corner_y, &mut canvas, &font).is_empty());
-            assert!(kbd.toggle_requested);
+            assert_eq!(kbd.request, Some(osk::Request::ToggleKbd));
 
             // Hidden: the terminal gains rows and only the bar is left.
-            let mut canvas = Canvas::new(w, h);
-            let (hidden, mut bar) = layout(w, h, &font, true);
+            s.kbd_hidden = true;
+            let mut canvas = Canvas::new(w, h, s.dark);
+            let (font, hidden, mut bar) = layout(w, h, s).unwrap();
             bar.draw_all(&mut canvas, &font);
             dump(&canvas, "hidden");
             assert!(hidden.rows > shown.rows && hidden.cols == shown.cols);
             assert_eq!((bar.y0, bar.height), (h - OSK_BAR_H, OSK_BAR_H));
             // Lifting the finger that hid the keyboard does nothing...
             assert!(bar.release(0, &mut canvas, &font).is_empty());
-            assert!(!bar.toggle_requested);
-            // ...and a tap anywhere on the bar asks to show it again.
-            assert!(bar.press(1, 10, corner_y, &mut canvas, &font).is_empty());
-            assert!(bar.toggle_requested);
+            assert_eq!(bar.request, None);
+            // ...and a tap in the same place asks to show it again.
+            assert!(bar.press(1, corner_x, corner_y, &mut canvas, &font).is_empty());
+            assert_eq!(bar.request, Some(osk::Request::ToggleKbd));
+            // `rfsh` is where it was, left of the arrow keys.
+            bar.request = None;
+            let rfsh_x = bar_key_x(w, 10.2);
+            let refreshes = |events: Vec<osk::OskEvent>| {
+                events.iter().any(|e| matches!(e, osk::OskEvent::FullRefresh))
+            };
+            kbd.request = None;
+            assert!(refreshes(bar.press(2, rfsh_x, corner_y, &mut canvas, &font)));
+            assert!(refreshes(kbd.press(2, rfsh_x, corner_y, &mut canvas, &font)));
+            // So are `pgup` and `pgdn`.
+            let pages = |events: Vec<osk::OskEvent>, key| {
+                events.iter().any(|e| matches!(e, osk::OskEvent::Send(k, ..) if *k == key))
+            };
+            for (units, key) in [(7.8, keys::KeyAction::PgUp), (9.0, keys::KeyAction::PgDn)] {
+                assert!(pages(bar.press(2, bar_key_x(w, units), corner_y, &mut canvas, &font), key));
+                assert!(pages(kbd.press(2, bar_key_x(w, units), corner_y, &mut canvas, &font), key));
+                bar.release(2, &mut canvas, &font);
+                kbd.release(2, &mut canvas, &font);
+            }
+            // On the bar the arrow keys' place is blank.
+            assert!(bar.press(3, bar_key_x(w, 12.6), corner_y, &mut canvas, &font).is_empty());
+            assert_eq!(bar.request, None);
+        }
+    }
+
+    #[test]
+    fn up_arrow_is_right_above_down_arrow() {
+        for (w, h) in [(SCREEN_W, SCREEN_H), (SCREEN_H, SCREEN_W)] {
+            let s = Settings { font: 1, kbd_hidden: false, dark: false };
+            let (font, _, mut kbd) = layout(w, h, s).unwrap();
+            let mut canvas = Canvas::new(w, h, s.dark);
+            let row_h = (OSK_H / 5) as i32;
+            // `v` and `^` cover exactly the same columns: tapping either
+            // edge of one, a row apart, gives down and up; a pixel outside, neither.
+            let mut arrow_at = |x: i32, y: i32| {
+                let sent = kbd.press(0, x, y, &mut canvas, &font);
+                kbd.release(0, &mut canvas, &font);
+                sent.iter().find_map(|e| match e {
+                    osk::OskEvent::Send(keys::KeyAction::Up, ..) => Some("up"),
+                    osk::OskEvent::Send(keys::KeyAction::Down, ..) => Some("down"),
+                    _ => None,
+                })
+            };
+            let left = (w as f32 * 12.6 / BOTTOM_ROW_UNITS).round() as i32;
+            let right = (w as f32 * 13.8 / BOTTOM_ROW_UNITS).round() as i32;
+            for (x, on_arrow) in [(left - 1, false), (left, true), (right - 1, true), (right, false)] {
+                assert_eq!(arrow_at(x, h as i32 - 10), on_arrow.then_some("down"), "v at {x}");
+                assert_eq!(arrow_at(x, h as i32 - 10 - row_h), on_arrow.then_some("up"), "^ at {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn bar_keys_step_the_font_size() {
+        let (w, h) = (SCREEN_W, SCREEN_H);
+        let step = |by| Some(osk::Request::FontStep(by));
+        // (font, what a tap on the bar's first and on its second key asks for)
+        for (font_idx, first, second) in [
+            (0, None, step(1)),
+            (1, step(-1), step(1)),
+            (2, step(-1), step(1)),
+            (3, step(-1), step(1)),
+            (4, step(-1), None),
+        ] {
+            let s = Settings { font: font_idx, kbd_hidden: true, dark: false };
+            let mut canvas = Canvas::new(w, h, s.dark);
+            let (font, area, mut bar) = layout(w, h, s).unwrap();
+            bar.draw_all(&mut canvas, &font);
+            dump(&canvas, &format!("bar-font{font_idx}"));
+            assert_eq!((area.cw, area.ch), [(12, 24), (16, 32), (20, 40), (24, 48), (32, 64)][font_idx]);
+            assert_eq!(area.cols, w / area.cw);
+            for (x, want) in [(10, first), (bar_key_x(w, 2.4), second)] {
+                bar.request = None;
+                assert!(bar.press(0, x, h as i32 - 10, &mut canvas, &font).is_empty());
+                assert_eq!(bar.request, want);
+                // Nothing on the bar stays pressed, so there is nothing to release.
+                assert!(bar.release(0, &mut canvas, &font).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn symbols_missing_from_the_font_are_drawn() {
+        for font_idx in 0..FONTS.len() {
+            let s = Settings { font: font_idx, kbd_hidden: true, dark: false };
+            let (font, area, _) = layout(SCREEN_W, SCREEN_H, s).unwrap();
+            let mut canvas = Canvas::new(SCREEN_W, SCREEN_H, s.dark);
+            let lines = [
+                " ▐▛███▜▌   Claude Code",
+                "▝▜█████▛▘  ⏺ ⎿ ❯ ✻ ✽ ✶ ✳ ✢ ✓ ✔ ✗ ⏵⏵ ⏸ ◯ ↑ ↓ ← → ⚠",
+                "  ▘▘ ▝▝    ▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉ ▖▗▘▙▚▛▜▝▞▟ ⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ ⣿",
+            ];
+            for (row, line) in lines.iter().enumerate() {
+                for (col, c) in line.chars().enumerate().take(area.cols) {
+                    let (x, y, _, _) = area.cell_rect(col, row);
+                    render::draw_glyph(&mut canvas, &font, x, y, c, render::BLACK, render::WHITE, false);
+                }
+            }
+            dump(&canvas, &format!("symbols-font{font_idx}"));
+
+            // None of them falls back to `?`...
+            let question = font.glyph('?');
+            for c in lines.concat().chars().filter(|c| !c.is_ascii() && !('▀'..='▟').contains(c) && !('⠀'..='⣿').contains(c)) {
+                assert!(font.glyph(c) != question, "no glyph for {c:?} in font {font_idx}");
+            }
+            // ...and the quadrant ▛ (row 0, col 2) fills all of its cell but the lower right.
+            let (x, y, w, h) = area.cell_rect(2, 0);
+            let ink_at = |px: usize, py: usize| canvas.px[(py * SCREEN_W + px) * 2] == 0;
+            assert!(ink_at(x + 1, y + 1) && ink_at(x + w - 2, y + 1) && ink_at(x + 1, y + h - 2));
+            assert!(!ink_at(x + w - 2, y + h - 2));
+        }
+    }
+
+    #[test]
+    fn bar_key_switches_dark_mode() {
+        let (w, h) = (SCREEN_W, SCREEN_H);
+        let pixel = |c: &Canvas, x: usize, y: usize| {
+            u16::from_le_bytes([c.px[(y * w + x) * 2], c.px[(y * w + x) * 2 + 1]])
+        };
+        for dark in [false, true] {
+            let (paper, ink) =
+                if dark { (render::BLACK, render::WHITE) } else { (render::WHITE, render::BLACK) };
+            let s = Settings { font: 1, kbd_hidden: true, dark };
+            let mut canvas = Canvas::new(w, h, s.dark);
+            let (font, _, mut bar) = layout(w, h, s).unwrap();
+            bar.draw_all(&mut canvas, &font);
+            dump(&canvas, if dark { "bar-dark" } else { "bar-light" });
+            // The blank screen and the key faces are paper; key borders are ink.
+            assert_eq!(pixel(&canvas, 5, 5), paper);
+            assert_eq!(pixel(&canvas, w - 20, h - 20), paper);
+            assert_eq!(pixel(&canvas, w - 1, h - 20), ink);
+            // So is terminal text in the default colours.
+            let palette = palette::Palette::new(dark, false);
+            let resolve = |c| render::rgb565(palette.resolve(Color::Named(c), &Colors::default()));
+            assert_eq!(resolve(NamedColor::Foreground), ink);
+            assert_eq!(resolve(NamedColor::Background), paper);
+
+            // The bar's third key asks to switch.
+            assert!(bar.press(0, bar_key_x(w, 4.8), h as i32 - 10, &mut canvas, &font).is_empty());
+            assert_eq!(bar.request, Some(osk::Request::ToggleDark));
         }
     }
 }

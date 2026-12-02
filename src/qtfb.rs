@@ -405,7 +405,7 @@ mod tests {
             assert_eq!(c.to_fb(lw - 1, 0), top_right);
             assert_eq!(c.from_fb(top_right.0 as i32, top_right.1 as i32), (lw as i32 - 1, 0));
             // A full-screen blit covers the whole framebuffer and lands each pixel.
-            let mut canvas = Canvas::new(lw, lh);
+            let mut canvas = Canvas::new(lw, lh, false);
             canvas.px[(lw - 1) * 2] = 0x12;
             assert_eq!(c.blit(&canvas, 0, 0, lw, lh), (0, 0, w as i32, h as i32));
             assert_eq!(c.framebuffer()[(top_right.1 * w + top_right.0) * 2], 0x12);

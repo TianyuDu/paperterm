@@ -6,8 +6,13 @@
 use std::collections::HashMap;
 
 pub struct Psf2Font {
+    /// Cell size on screen: the glyph bitmaps' size, scaled.
     pub width: usize,
     pub height: usize,
+    /// For each screen pixel column and row of a cell, the bitmap column and
+    /// row drawn there.
+    pub cols: Vec<usize>,
+    pub rows: Vec<usize>,
     charsize: usize,
     bytes_per_row: usize,
     glyphs: &'static [u8],
@@ -16,7 +21,8 @@ pub struct Psf2Font {
 }
 
 impl Psf2Font {
-    pub fn parse(data: &'static [u8]) -> Result<Self, String> {
+    /// `scale` is a fraction, (numerator, denominator), of the font's own size.
+    pub fn parse(data: &'static [u8], scale: (usize, usize)) -> Result<Self, String> {
         if data.len() < 32 || data[0..4] != [0x72, 0xB5, 0x4A, 0x86] {
             return Err("not a PSF2 font".into());
         }
@@ -76,9 +82,21 @@ impl Psf2Font {
         }
 
         let fallback = *map.get(&'?').unwrap_or(&0);
+        // How much ink all the glyphs together put in each column and row.
+        let (mut col_ink, mut row_ink) = (vec![0; width], vec![0; height]);
+        for (i, byte) in data[headersize..bitmaps_end].iter().enumerate() {
+            let (y, x) = (i % charsize / bytes_per_row, i % bytes_per_row * 8);
+            for bit in (0..8).filter(|bit| byte & (0x80 >> bit) != 0 && x + bit < width) {
+                col_ink[x + bit] += 1;
+                row_ink[y] += 1;
+            }
+        }
+        let (cols, rows) = (stretch(&col_ink, scale), stretch(&row_ink, scale));
         Ok(Self {
-            width,
-            height,
+            width: cols.len(),
+            height: rows.len(),
+            cols,
+            rows,
             charsize,
             bytes_per_row,
             glyphs: &data[headersize..bitmaps_end],
@@ -87,14 +105,62 @@ impl Psf2Font {
         })
     }
 
-    /// Glyph bitmap: `height` rows of `bytes_per_row` bytes, MSB = leftmost.
+    /// Glyph bitmap, unscaled: rows of `bytes_per_row` bytes, MSB = leftmost.
+    /// A symbol the font lacks gets a similar-looking stand-in, else `?`.
     pub fn glyph(&self, c: char) -> &[u8] {
-        let idx = *self.map.get(&c).unwrap_or(&self.fallback);
+        let stand_in = || substitutes(c).iter().find_map(|s| self.map.get(s));
+        let idx = *self.map.get(&c).or_else(stand_in).unwrap_or(&self.fallback);
         &self.glyphs[idx * self.charsize..(idx + 1) * self.charsize]
     }
 
     pub fn bytes_per_row(&self) -> usize {
         self.bytes_per_row
+    }
+}
+
+/// Scales one axis of the bitmaps by `num / den`: the bitmap pixel to draw at
+/// each screen pixel. Every `den` bitmap pixels become `num` screen pixels,
+/// each repeated `num / den` times; the repeats left over go to the ones with
+/// the least `ink`, which are the gaps between strokes, so that scaling by a
+/// fraction leaves every stroke the same thickness.
+fn stretch(ink: &[usize], (num, den): (usize, usize)) -> Vec<usize> {
+    let mut map = Vec::new();
+    for start in (0..ink.len()).step_by(den) {
+        let group = start..(start + den).min(ink.len());
+        let mut lightest: Vec<usize> = group.clone().collect();
+        lightest.sort_by_key(|&i| ink[i]);
+        lightest.truncate(num % den);
+        for i in group {
+            let times = num / den + lightest.contains(&i) as usize;
+            map.extend(std::iter::repeat_n(i, times));
+        }
+    }
+    map
+}
+
+/// Stand-ins for symbols Spleen lacks, best first (the 12x24 font has fewer
+/// glyphs than the other two). Mostly what command-line tools decorate their
+/// output with: bullets, prompts, ticks, spinners.
+fn substitutes(c: char) -> &'static [char] {
+    match c {
+        '⏺' | '◯' | '◉' | '⬤' => &['●'],
+        '◇' => &['◆'],
+        '□' | '▢' | '⧉' => &['☐', '○'],
+        '∙' => &['•', '·'],
+        '⎿' => &['└'],
+        '❯' => &['>'],
+        '➜' => &['→', '>'],
+        '⏵' | '▶' | '►' | '▸' | '▹' | '▷' => &['▶', '›', '>'],
+        '✻' | '✽' | '✶' | '✳' | '✢' | '✱' | '✲' | '❋' | '✦' | '★' | '☆' => &['*'],
+        '✓' | '✔' | '☑' => &['√', 'v'],
+        '✖' | '✕' => &['✗', '×', 'x'],
+        '⏸' => &['‖'],
+        '⚠' => &['!'],
+        '↑' => &['^'],
+        '↓' => &['v'],
+        '←' => &['<'],
+        '→' => &['>'],
+        _ => &[],
     }
 }
 

@@ -30,6 +30,20 @@ pub enum KeyDef {
     FullRefresh,
     /// Show or hide the keyboard (label).
     ToggleKbd(&'static str),
+    /// Step the font size down (-1) or up (+1), with its label.
+    FontStep(isize, &'static str),
+    /// Switch between dark and light mode (label).
+    ToggleDark(&'static str),
+    /// Not a key: text saying the font size is at its limit.
+    Label(&'static str),
+}
+
+/// What a key asks the main loop to do; either way the screen is laid out again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Request {
+    ToggleKbd,
+    FontStep(isize),
+    ToggleDark,
 }
 
 struct Key {
@@ -56,8 +70,8 @@ pub struct Osk {
     alt: ModState,
     /// touch dev_id -> pressed key index
     pressed: HashMap<i32, usize>,
-    /// Set when the show/hide key is tapped; the main loop re-lays-out.
-    pub toggle_requested: bool,
+    /// Set when a key on the bar or `kbd` is tapped; the main loop takes it.
+    pub request: Option<Request>,
 }
 
 // Layout rows: (unit width, def). Units are relative per-row.
@@ -114,19 +128,20 @@ fn layout() -> Vec<Vec<(f32, KeyDef)>> {
             (1.9, Named(Enter, "enter")),
         ],
         vec![
-            (2.0, Modifier(Mod::Shift, "shift")),
-            (1.0, Char('z', 'Z')),
-            (1.0, Char('x', 'X')),
-            (1.0, Char('c', 'C')),
-            (1.0, Char('v', 'V')),
-            (1.0, Char('b', 'B')),
-            (1.0, Char('n', 'N')),
-            (1.0, Char('m', 'M')),
-            (1.0, Char(',', '<')),
-            (1.0, Char('.', '>')),
-            (1.0, Char('/', '?')),
+            // In the bottom row's units, so that `^` is right above `v`.
+            (2.1, Modifier(Mod::Shift, "shift")),
+            (1.05, Char('z', 'Z')),
+            (1.05, Char('x', 'X')),
+            (1.05, Char('c', 'C')),
+            (1.05, Char('v', 'V')),
+            (1.05, Char('b', 'B')),
+            (1.05, Char('n', 'N')),
+            (1.05, Char('m', 'M')),
+            (1.05, Char(',', '<')),
+            (1.05, Char('.', '>')),
+            (1.05, Char('/', '?')),
             (1.2, Named(Up, "^")),
-            (1.5, Named(Delete, "del")),
+            (2.4, Named(Delete, "del")),
         ],
         vec![
             (1.6, Modifier(Mod::Alt, "alt")),
@@ -135,23 +150,57 @@ fn layout() -> Vec<Vec<(f32, KeyDef)>> {
             (3.8, Char(' ', ' ')),
             (1.2, Named(PgUp, "pgup")),
             (1.2, Named(PgDn, "pgdn")),
+            (1.2, KeyDef::FullRefresh),
             (1.2, Named(Left, "<")),
             (1.2, Named(Down, "v")),
             (1.2, Named(Right, ">")),
-            (1.2, KeyDef::FullRefresh),
             (1.2, KeyDef::ToggleKbd("kbd")),
         ],
     ]
 }
 
 impl Osk {
-    /// `hidden` replaces the keyboard with a single full-width "show" bar.
-    pub fn new(width: usize, y0: usize, height: usize, hidden: bool) -> Self {
-        let rows = if hidden {
-            vec![vec![(1.0, KeyDef::ToggleKbd("show keyboard"))]]
-        } else {
-            layout()
-        };
+    /// The full keyboard.
+    pub fn new(width: usize, y0: usize, height: usize) -> Self {
+        Self::with_rows(layout(), width, y0, height)
+    }
+
+    /// The keyboard hidden: a bar with the font-size keys and the dark-mode
+    /// switch on the left and, exactly where the keyboard's bottom row has
+    /// them, `pgup`, `pgdn`, `rfsh` and `kbd`.
+    pub fn bar(
+        width: usize,
+        y0: usize,
+        height: usize,
+        can_shrink: bool,
+        can_grow: bool,
+        dark: bool,
+    ) -> Self {
+        use KeyAction::{PgDn, PgUp};
+        use KeyDef::{FontStep, FullRefresh, Label, Named, ToggleDark, ToggleKbd};
+        let mut row = vec![
+            (2.4, if can_shrink { FontStep(-1, "font -") } else { Label("smallest") }),
+            (2.4, if can_grow { FontStep(1, "font +") } else { Label("largest") }),
+            (2.0, ToggleDark(if dark { "light" } else { "dark" })),
+        ];
+        // Then the keyboard's bottom row in the same units, so that the keys
+        // kept from it keep their x and width, with blanks in place of the rest.
+        let mut blank = -row.iter().map(|(units, _)| units).sum::<f32>();
+        for (units, key) in layout().pop().unwrap() {
+            if matches!(key, Named(PgUp | PgDn, _) | FullRefresh | ToggleKbd(_)) {
+                if blank > 0.0 {
+                    row.push((blank, Label("")));
+                }
+                row.push((units, key));
+                blank = 0.0;
+            } else {
+                blank += units;
+            }
+        }
+        Self::with_rows(vec![row], width, y0, height)
+    }
+
+    fn with_rows(rows: Vec<Vec<(f32, KeyDef)>>, width: usize, y0: usize, height: usize) -> Self {
         let row_h = height / rows.len();
         let mut keys = Vec::new();
         for (ri, row) in rows.iter().enumerate() {
@@ -179,7 +228,7 @@ impl Osk {
             ctrl: ModState::Off,
             alt: ModState::Off,
             pressed: HashMap::new(),
-            toggle_requested: false,
+            request: None,
         }
     }
 
@@ -188,6 +237,7 @@ impl Osk {
         self.keys
             .iter()
             .position(|k| x >= k.x && x < k.x + k.w && y >= k.y && y < k.y + k.h)
+            .filter(|&i| !matches!(self.keys[i].def, KeyDef::Label(_)))
     }
 
     fn mod_state(&self, m: Mod) -> ModState {
@@ -209,6 +259,17 @@ impl Osk {
     /// Touch press at (x, y): returns events to act on.
     pub fn press(&mut self, dev_id: i32, x: i32, y: i32, fb: &mut Canvas, font: &Psf2Font) -> Vec<OskEvent> {
         let Some(idx) = self.hit(x, y) else { return vec![] };
+        // Show/hide, font-size and dark-mode keys have the whole screen laid
+        // out again, so there is nothing to press or draw here.
+        match self.keys[idx].def {
+            KeyDef::ToggleKbd(_) => self.request = Some(Request::ToggleKbd),
+            KeyDef::FontStep(step, _) => self.request = Some(Request::FontStep(step)),
+            KeyDef::ToggleDark(_) => self.request = Some(Request::ToggleDark),
+            _ => {}
+        }
+        if self.request.is_some() {
+            return vec![];
+        }
         self.pressed.insert(dev_id, idx);
         let mut dirty = vec![];
         let mut out = vec![];
@@ -235,11 +296,11 @@ impl Osk {
                 dirty.push(self.key_rect(idx));
                 out.push(OskEvent::FullRefresh);
             }
-            KeyDef::ToggleKbd(_) => {
-                // The whole screen is about to be laid out again.
-                self.toggle_requested = true;
-                return vec![];
-            }
+            // Handled above; `hit` never returns a label.
+            KeyDef::ToggleKbd(_)
+            | KeyDef::FontStep(..)
+            | KeyDef::ToggleDark(_)
+            | KeyDef::Label(_) => {}
             KeyDef::Char(c, shifted) => {
                 let shift_on = self.shift != ModState::Off;
                 let ch = if shift_on { shifted } else { c };
@@ -304,7 +365,7 @@ impl Osk {
     }
 
     pub fn draw_all(&self, fb: &mut Canvas, font: &Psf2Font) {
-        render::fill_rect(fb, 0, self.y0, self.width, self.height, render::WHITE);
+        render::fill_rect(fb, 0, self.y0, self.width, self.height, fb.paper);
         for i in 0..self.keys.len() {
             let pressed = self.pressed.values().any(|&p| p == i);
             self.draw_key_i(fb, font, i, pressed);
@@ -317,7 +378,7 @@ impl Osk {
 
     fn draw_key_i(&self, fb: &mut Canvas, font: &Psf2Font, idx: usize, pressed: bool) {
         let k = &self.keys[idx];
-        let (mut fg, mut bg) = (render::BLACK, render::WHITE);
+        let (mut fg, mut bg) = (fb.ink, fb.paper);
         let latched = match k.def {
             KeyDef::Modifier(m, _) => self.mod_state(m),
             _ => ModState::Off,
@@ -341,7 +402,12 @@ impl Osk {
             KeyDef::Char(c, shifted) => {
                 if self.shift != ModState::Off { shifted.to_string() } else { c.to_string() }
             }
-            KeyDef::Named(_, l) | KeyDef::Modifier(_, l) | KeyDef::ToggleKbd(l) => l.to_string(),
+            KeyDef::Named(_, l)
+            | KeyDef::Modifier(_, l)
+            | KeyDef::ToggleKbd(l)
+            | KeyDef::FontStep(_, l)
+            | KeyDef::ToggleDark(l)
+            | KeyDef::Label(l) => l.to_string(),
             KeyDef::FullRefresh => "rfsh".to_string(),
         };
         let tw = label.chars().count() * font.width;

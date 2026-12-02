@@ -14,12 +14,18 @@ pub struct Canvas {
     pub px: Vec<u8>,
     pub w: usize,
     pub h: usize,
+    /// Colours of everything but terminal text: the blank screen and the
+    /// keyboard. Black ink on white paper, or the reverse in dark mode.
+    pub paper: u16,
+    pub ink: u16,
 }
 
 impl Canvas {
-    /// A white canvas.
-    pub fn new(w: usize, h: usize) -> Self {
-        Self { px: vec![0xFF; w * h * 2], w, h }
+    /// A blank canvas.
+    pub fn new(w: usize, h: usize, dark: bool) -> Self {
+        let (paper, ink) = if dark { (BLACK, WHITE) } else { (WHITE, BLACK) };
+        // Both bytes of black and of white are the same, so one fill byte does.
+        Self { px: vec![paper as u8; w * h * 2], w, h, paper, ink }
     }
 }
 
@@ -62,6 +68,62 @@ pub fn invert_rect(fb: &mut Canvas, x: usize, y: usize, w: usize, h: usize) {
     }
 }
 
+/// The parts of its cell a block element fills (U+2580..=U+259F, shades
+/// excepted), as up to two rects in eighths of the cell: [x0, y0, x1, y1].
+fn block_parts(c: char) -> Option<[[usize; 4]; 2]> {
+    const NONE: [usize; 4] = [0; 4];
+    let (top, left, right) = ([0, 0, 8, 4], [0, 0, 4, 8], [4, 0, 8, 8]);
+    let (ul, ur, ll, lr) = ([0, 0, 4, 4], [4, 0, 8, 4], [0, 4, 4, 8], [4, 4, 8, 8]);
+    let n = c as usize;
+    Some(match n {
+        0x2580 => [top, NONE],
+        0x2581..=0x2588 => [[0, 0x2588 - n, 8, 8], NONE], // lower 1/8 .. full
+        0x2589..=0x258F => [[0, 0, 0x2590 - n, 8], NONE], // left 7/8 .. 1/8
+        0x2590 => [right, NONE],
+        0x2594 => [[0, 0, 8, 1], NONE],
+        0x2595 => [[7, 0, 8, 8], NONE],
+        0x2596 => [ll, NONE],
+        0x2597 => [lr, NONE],
+        0x2598 => [ul, NONE],
+        0x2599 => [left, lr],
+        0x259A => [ul, lr],
+        0x259B => [top, ll],
+        0x259C => [top, lr],
+        0x259D => [ur, NONE],
+        0x259E => [ur, ll],
+        0x259F => [right, ll],
+        _ => return None,
+    })
+}
+
+/// Block elements and braille are drawn as shapes filling exact fractions of
+/// the cell, so neighbours join up, rather than from the font (which has few
+/// of the former and none of the latter). Returns false for any other char.
+fn draw_shape(fb: &mut Canvas, x: usize, y: usize, w: usize, h: usize, c: char, fg: u16, bg: u16) -> bool {
+    let n = c as usize;
+    if let Some(parts) = block_parts(c) {
+        fill_rect(fb, x, y, w, h, bg);
+        for [x0, y0, x1, y1] in parts {
+            let (px, py) = (x0 * w / 8, y0 * h / 8);
+            fill_rect(fb, x + px, y + py, x1 * w / 8 - px, y1 * h / 8 - py, fg);
+        }
+    } else if (0x2800..=0x28FF).contains(&n) {
+        // Braille: bit i is a dot in a 2 x 4 grid (bits 0-2 and 6 down the
+        // left column, 3-5 and 7 down the right).
+        fill_rect(fb, x, y, w, h, bg);
+        let dot = (w / 4).max(2);
+        for (bit, (col, row)) in [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)].into_iter().enumerate() {
+            if n & (1 << bit) != 0 {
+                let (cx, cy) = ((2 * col + 1) * w / 4, (2 * row + 1) * h / 8);
+                fill_rect(fb, x + cx - dot / 2, y + cy - dot / 2, dot, dot, fg);
+            }
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
 /// Draw one glyph cell. `bold` uses classic double-strike.
 pub fn draw_glyph(
     fb: &mut Canvas,
@@ -73,17 +135,20 @@ pub fn draw_glyph(
     bg: u16,
     bold: bool,
 ) {
+    if draw_shape(fb, x, y, font.width, font.height, c, fg, bg) {
+        return;
+    }
     let glyph = font.glyph(c);
     let bpr = font.bytes_per_row();
     for gy in 0..font.height {
-        let row = &glyph[gy * bpr..(gy + 1) * bpr];
+        let row = &glyph[font.rows[gy] * bpr..(font.rows[gy] + 1) * bpr];
         let py = y + gy;
-        let mut prev_on = false;
+        let on = |bx: usize| row[bx / 8] & (0x80 >> (bx % 8)) != 0;
         for gx in 0..font.width {
-            let on = row[gx / 8] & (0x80 >> (gx % 8)) != 0;
-            let ink = on || (bold && prev_on);
+            // Bitmap pixel under this screen pixel; bold also inks its right neighbour.
+            let bx = font.cols[gx];
+            let ink = on(bx) || (bold && bx > 0 && on(bx - 1));
             put_px(fb, x + gx, py, if ink { fg } else { bg });
-            prev_on = on;
         }
     }
 }
@@ -135,15 +200,11 @@ pub fn draw_line<T: EventListener>(
     for col in left..=right {
         let cell = &term.grid()[line][Column(col)];
         let (px, py, _, _) = area.cell_rect(col, row);
+        let inverse = cell.flags.contains(Flags::INVERSE);
+        let (fg, bg) = palette.cell_colors(cell.fg, cell.bg, inverse, colors);
         if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-            let bg = rgb565(palette.resolve(cell.bg, colors));
-            fill_rect(fb, px, py, area.cw, area.ch, bg);
+            fill_rect(fb, px, py, area.cw, area.ch, rgb565(bg));
             continue;
-        }
-        let mut fg = palette.resolve(cell.fg, colors);
-        let mut bg = palette.resolve(cell.bg, colors);
-        if cell.flags.contains(Flags::INVERSE) {
-            std::mem::swap(&mut fg, &mut bg);
         }
         let fg565 = rgb565(fg);
         let bg565 = rgb565(bg);
