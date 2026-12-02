@@ -52,11 +52,29 @@ to bring it back. `pgup`, `pgdn` and `rfsh` stay where they are too. Useful
 with a physical keyboard.
 
 The bar also has `font -` and `font +`, which step the terminal through five
-font sizes (12x24, 16x32, 20x40, 24x48, 32x64; 20x40 is the 16x32 font
-stretched and 24x48 the 12x24 font with its pixels doubled), and
-`dark` / `light`, which switches the whole screen between
-black-on-white and white-on-black. Neither is remembered: the next start is
-light again, in the `PAPERTERM_FONT` size (default 16x32).
+font sizes (12x24, 16x32, 20x40, 24x48, 32x64), and `dark` / `light`, which
+switches the whole screen between black-on-white and white-on-black. Both are
+remembered for the next start, in `~/.config/paperterm/state`; until a size
+has been chosen, PaperTerm starts in the `PAPERTERM_FONT` size (default 24x48,
+which gives 90 columns in landscape and 67 in portrait).
+
+## Font
+
+The typeface is [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono)
+Medium. The panel is drawn in pure black and white, so `tools/ttf2psf.py`
+rasterizes it without smoothing into one bitmap font per cell size
+(`fonts/jetbrains-mono-*.psfu`). To regenerate one, with Pillow and fontTools
+installed:
+
+```sh
+tools/ttf2psf.py JetBrainsMonoNL-Medium.ttf fonts/spleen-16x32.psfu 24x48 fonts/jetbrains-mono-24x48.psfu
+```
+
+Box drawing and the symbols JetBrains Mono lacks come from
+[Spleen](https://github.com/fcambus/spleen), the second argument: its own
+12x24, 16x32 and 32x64 for those sizes, and 16x32 stretched for 20x40 and
+24x48. Set `"PAPERTERM_TYPEFACE": "spleen"` in the manifest's `environment`
+for Spleen throughout.
 
 ## Colours
 

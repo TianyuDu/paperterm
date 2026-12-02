@@ -37,11 +37,25 @@ const FONT_12X24: &[u8] = include_bytes!("../fonts/spleen-12x24.psfu");
 const FONT_16X32: &[u8] = include_bytes!("../fonts/spleen-16x32.psfu");
 const FONT_32X64: &[u8] = include_bytes!("../fonts/spleen-32x64.psfu");
 
-/// The font sizes, smallest to largest, as (font, scale as a fraction). Spleen
-/// has nothing between 16x32 and 32x64, so 20x40 is its 16x32 stretched by 5/4
-/// and 24x48 its 12x24 with every pixel doubled.
-/// PAPERTERM_FONT picks the size to start with; the bar's keys step through them.
+/// The font sizes, smallest to largest, as (font, scale as a fraction):
+/// JetBrains Mono Medium, rasterized in black and white for each cell size by
+/// tools/ttf2psf.py. PAPERTERM_FONT picks the size to start with; the bar's
+/// keys step through them.
 const FONTS: [(&[u8], (usize, usize)); 5] = [
+    (include_bytes!("../fonts/jetbrains-mono-12x24.psfu"), (1, 1)),
+    (include_bytes!("../fonts/jetbrains-mono-16x32.psfu"), (1, 1)),
+    (include_bytes!("../fonts/jetbrains-mono-20x40.psfu"), (1, 1)),
+    (include_bytes!("../fonts/jetbrains-mono-24x48.psfu"), (1, 1)),
+    (include_bytes!("../fonts/jetbrains-mono-32x64.psfu"), (1, 1)),
+];
+
+/// What PAPERTERM_FONT and the saved settings call the sizes in `FONTS`.
+const FONT_NAMES: [&str; 5] = ["12x24", "16x32", "20x40", "24x48", "32x64"];
+
+/// The same sizes in Spleen, for PAPERTERM_TYPEFACE=spleen. Spleen has nothing
+/// between 16x32 and 32x64, so 20x40 is its 16x32 stretched by 5/4 and 24x48
+/// its 12x24 with every pixel doubled.
+const SPLEEN_FONTS: [(&[u8], (usize, usize)); 5] = [
     (FONT_12X24, (1, 1)),
     (FONT_16X32, (1, 1)),
     (FONT_16X32, (5, 4)),
@@ -119,6 +133,34 @@ struct Settings {
     dark: bool,
 }
 
+impl Settings {
+    /// The settings to start with: the font size and dark mode last used
+    /// (`saved`, as `to_saved` wrote them), else PAPERTERM_FONT's size, else 24x48.
+    fn initial(saved: Option<&str>, env_font: Option<&str>) -> Self {
+        let mut saved = saved.unwrap_or_default().split_whitespace();
+        let size = |name: Option<&str>| FONT_NAMES.iter().position(|n| Some(*n) == name);
+        let font = size(saved.next()).or(size(env_font)).unwrap_or(3);
+        Settings { font, kbd_hidden: false, dark: saved.next() == Some("dark") }
+    }
+
+    fn to_saved(self) -> String {
+        format!("{} {}\n", FONT_NAMES[self.font], if self.dark { "dark" } else { "light" })
+    }
+
+    /// Remember the font size and dark mode for the next run, if we can.
+    fn save(self) {
+        if let Some(file) = state_file() {
+            let _ = std::fs::create_dir_all(file.with_file_name(""))
+                .and_then(|_| std::fs::write(file, self.to_saved()));
+        }
+    }
+}
+
+/// Where the font size and dark mode are kept between runs.
+fn state_file() -> Option<std::path::PathBuf> {
+    Some(std::path::Path::new(&std::env::var_os("HOME")?).join(".config/paperterm/state"))
+}
+
 /// Lay out a `w` x `h` screen: terminal on top, OSK band (or, with the
 /// keyboard hidden, just its bar) at the bottom.
 fn layout(
@@ -126,7 +168,8 @@ fn layout(
     h: usize,
     s: Settings,
 ) -> std::io::Result<(font::Psf2Font, TermArea, osk::Osk)> {
-    let (data, scale) = FONTS[s.font];
+    let spleen = std::env::var("PAPERTERM_TYPEFACE").as_deref() == Ok("spleen");
+    let (data, scale) = if spleen { SPLEEN_FONTS } else { FONTS }[s.font];
     let font = font::Psf2Font::parse(data, scale).map_err(std::io::Error::other)?;
     let osk_h = if s.kbd_hidden { OSK_BAR_H } else { OSK_H };
     let term_h = h - osk_h;
@@ -188,17 +231,9 @@ fn run() -> std::io::Result<()> {
         return Ok(());
     }
 
-    let mut settings = Settings {
-        font: match std::env::var("PAPERTERM_FONT").as_deref() {
-            Ok("12x24") => 0,
-            Ok("20x40") => 2,
-            Ok("24x48") => 3,
-            Ok("32x64") => 4,
-            _ => 1,
-        },
-        kbd_hidden: false,
-        dark: false,
-    };
+    let saved = state_file().and_then(|file| std::fs::read_to_string(file).ok());
+    let env_font = std::env::var("PAPERTERM_FONT").ok();
+    let mut settings = Settings::initial(saved.as_deref(), env_font.as_deref());
 
     // Fixed landscape asks the server for a 2160x1620 framebuffer. Otherwise
     // we take the native portrait one and follow the rotation it reports.
@@ -327,6 +362,9 @@ fn run() -> std::io::Result<()> {
                             }
                             Some(osk::Request::ToggleDark) => settings.dark = !settings.dark,
                             None => {}
+                        }
+                        if !matches!(request, None | Some(osk::Request::ToggleKbd)) {
+                            settings.save();
                         }
                         let (w, h) = client.logical_size();
                         if (w, h) != (canvas.w, canvas.h) || request.is_some() {
@@ -579,6 +617,22 @@ mod tests {
             assert!(bar.press(3, bar_key_x(w, 12.6), corner_y, &mut canvas, &font).is_empty());
             assert_eq!(bar.request, None);
         }
+    }
+
+    #[test]
+    fn font_size_and_dark_mode_are_remembered() {
+        let start = |saved, env| {
+            let s = Settings::initial(saved, env);
+            (FONT_NAMES[s.font], s.dark, s.kbd_hidden)
+        };
+        // Nothing saved: PAPERTERM_FONT's size, or 24x48, in light mode.
+        assert_eq!(start(None, None), ("24x48", false, false));
+        assert_eq!(start(None, Some("32x64")), ("32x64", false, false));
+        assert_eq!(start(Some("nonsense"), Some("9x9")), ("24x48", false, false));
+        // What was saved wins over PAPERTERM_FONT.
+        let last = Settings { font: 3, kbd_hidden: true, dark: true }.to_saved();
+        assert_eq!(start(Some(&last), Some("32x64")), ("24x48", true, false));
+        assert_eq!(FONT_NAMES.len(), FONTS.len());
     }
 
     #[test]

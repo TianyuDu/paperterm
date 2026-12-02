@@ -13,7 +13,7 @@ rm -rf dist/paperterm
 mkdir -p dist/paperterm
 install -m 755 "$BIN" dist/paperterm/paperterm
 install -m 644 external.manifest.json icon.png dist/paperterm/
-install -m 644 LICENSE fonts/LICENSE.spleen dist/paperterm/
+install -m 644 LICENSE fonts/LICENSE.spleen fonts/LICENSE.jetbrains-mono dist/paperterm/
 
 echo "staged: $(du -sh dist/paperterm | cut -f1) in dist/paperterm/"
 echo "install with: remagic install ./dist/paperterm"
