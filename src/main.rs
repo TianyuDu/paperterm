@@ -30,6 +30,8 @@ use crate::render::{Canvas, TermArea};
 const SCREEN_W: usize = 1620;
 const SCREEN_H: usize = 2160;
 const OSK_H: usize = 460;
+/// Height of the "show keyboard" bar left when the keyboard is hidden.
+const OSK_BAR_H: usize = 96;
 
 const FONT_16X32: &[u8] = include_bytes!("../fonts/spleen-16x32.psfu");
 const FONT_12X24: &[u8] = include_bytes!("../fonts/spleen-12x24.psfu");
@@ -96,9 +98,11 @@ impl DirtyRegion {
     }
 }
 
-/// Lay out a `w` x `h` screen: terminal on top, OSK band at the bottom.
-fn layout(w: usize, h: usize, font: &font::Psf2Font) -> (TermArea, osk::Osk) {
-    let term_h = h - OSK_H;
+/// Lay out a `w` x `h` screen: terminal on top, OSK band (or, with the
+/// keyboard hidden, just its "show" bar) at the bottom.
+fn layout(w: usize, h: usize, font: &font::Psf2Font, kbd_hidden: bool) -> (TermArea, osk::Osk) {
+    let osk_h = if kbd_hidden { OSK_BAR_H } else { OSK_H };
+    let term_h = h - osk_h;
     let area = TermArea {
         cols: w / font.width,
         rows: term_h / font.height,
@@ -107,7 +111,7 @@ fn layout(w: usize, h: usize, font: &font::Psf2Font) -> (TermArea, osk::Osk) {
         x0: (w % font.width) / 2,
         y0: 0,
     };
-    (area, osk::Osk::new(w, term_h, OSK_H))
+    (area, osk::Osk::new(w, term_h, osk_h, kbd_hidden))
 }
 
 fn window_size(area: &TermArea) -> WindowSize {
@@ -164,7 +168,8 @@ fn run() -> std::io::Result<()> {
     let landscape = std::env::var("PAPERTERM_ORIENTATION").as_deref() == Ok("landscape");
     let (fb_w, fb_h) = if landscape { (SCREEN_H, SCREEN_W) } else { (SCREEN_W, SCREEN_H) };
     let mut canvas = Canvas::new(fb_w, fb_h);
-    let (mut area, mut kbd) = layout(fb_w, fb_h, &font);
+    let mut kbd_hidden = false;
+    let (mut area, mut kbd) = layout(fb_w, fb_h, &font, kbd_hidden);
     eprintln!(
         "paperterm: starting, {}x{} cells, font {}x{}, key {}",
         area.cols, area.rows, font.width, font.height, key
@@ -267,14 +272,16 @@ fn run() -> std::io::Result<()> {
                             &area, &mut dirty, &mut drag, &mut activity,
                         )?;
                     }
-                    // The window was rotated: re-lay-out if the upright screen
-                    // changed shape, and repaint everything the new way up.
-                    if client.rotation != rotation {
+                    // The window was rotated or the keyboard shown/hidden:
+                    // re-lay-out if the terminal changed shape, and repaint
+                    // everything (a half turn only needs the repaint).
+                    if client.rotation != rotation || kbd.toggle_requested {
                         rotation = client.rotation;
                         let (w, h) = client.logical_size();
-                        if (w, h) != (canvas.w, canvas.h) {
+                        if (w, h) != (canvas.w, canvas.h) || kbd.toggle_requested {
+                            kbd_hidden ^= kbd.toggle_requested;
                             canvas = Canvas::new(w, h);
-                            (area, kbd) = layout(w, h, &font);
+                            (area, kbd) = layout(w, h, &font, kbd_hidden);
                             term.resize(GridSize { cols: area.cols, lines: area.rows });
                             pty.on_resize(window_size(&area));
                             kbd.draw_all(&mut canvas, &font);
@@ -441,4 +448,50 @@ fn write_pty(pty: &mut tty::Pty, bytes: &[u8]) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Set PAPERTERM_TEST_DUMP to a directory to save each screen as raw RGB565.
+    fn dump(canvas: &Canvas, name: &str) {
+        if let Ok(dir) = std::env::var("PAPERTERM_TEST_DUMP") {
+            std::fs::write(format!("{dir}/{name}-{}x{}.rgb565", canvas.w, canvas.h), &canvas.px).unwrap();
+        }
+    }
+
+    #[test]
+    fn kbd_key_hides_and_bar_shows_keyboard() {
+        let font = font::Psf2Font::parse(FONT_32X64).unwrap();
+        for (w, h) in [(SCREEN_W, SCREEN_H), (SCREEN_H, SCREEN_W)] {
+            let (corner_x, corner_y) = (w as i32 - 10, h as i32 - 10);
+            let mut canvas = Canvas::new(w, h);
+            let (shown, mut kbd) = layout(w, h, &font, false);
+            kbd.draw_all(&mut canvas, &font);
+            dump(&canvas, "shown");
+
+            // An ordinary key types and does not toggle.
+            assert!(!kbd.press(0, 10, corner_y, &mut canvas, &font).is_empty());
+            kbd.release(0, &mut canvas, &font);
+            assert!(!kbd.toggle_requested);
+            // The bottom-right `kbd` key asks to hide and sends nothing.
+            assert!(kbd.press(0, corner_x, corner_y, &mut canvas, &font).is_empty());
+            assert!(kbd.toggle_requested);
+
+            // Hidden: the terminal gains rows and only the bar is left.
+            let mut canvas = Canvas::new(w, h);
+            let (hidden, mut bar) = layout(w, h, &font, true);
+            bar.draw_all(&mut canvas, &font);
+            dump(&canvas, "hidden");
+            assert!(hidden.rows > shown.rows && hidden.cols == shown.cols);
+            assert_eq!((bar.y0, bar.height), (h - OSK_BAR_H, OSK_BAR_H));
+            // Lifting the finger that hid the keyboard does nothing...
+            assert!(bar.release(0, &mut canvas, &font).is_empty());
+            assert!(!bar.toggle_requested);
+            // ...and a tap anywhere on the bar asks to show it again.
+            assert!(bar.press(1, 10, corner_y, &mut canvas, &font).is_empty());
+            assert!(bar.toggle_requested);
+        }
+    }
 }

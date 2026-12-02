@@ -41,6 +41,12 @@ remagic install paperterm
 The app is installed at `/home/root/xovi/exthome/appload/paperterm/`. Open it
 from AppLoad. Run `exit` or use AppLoad's top-center close gesture to leave.
 
+## Hiding the keyboard
+
+Tap `kbd` (bottom-right key) to collapse the on-screen keyboard into a slim
+"show keyboard" bar and give its space to the terminal; tap the bar to bring
+it back. Useful with a physical keyboard.
+
 ## Orientation
 
 PaperTerm follows the tablet: turn it to landscape and the terminal and

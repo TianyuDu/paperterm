@@ -28,6 +28,8 @@ pub enum KeyDef {
     Named(KeyAction, &'static str),
     Modifier(Mod, &'static str),
     FullRefresh,
+    /// Show or hide the keyboard (label).
+    ToggleKbd(&'static str),
 }
 
 struct Key {
@@ -54,6 +56,8 @@ pub struct Osk {
     alt: ModState,
     /// touch dev_id -> pressed key index
     pressed: HashMap<i32, usize>,
+    /// Set when the show/hide key is tapped; the main loop re-lays-out.
+    pub toggle_requested: bool,
 }
 
 // Layout rows: (unit width, def). Units are relative per-row.
@@ -128,20 +132,26 @@ fn layout() -> Vec<Vec<(f32, KeyDef)>> {
             (1.6, Modifier(Mod::Alt, "alt")),
             (1.2, Named(Home, "home")),
             (1.2, Named(End, "end")),
-            (5.0, Char(' ', ' ')),
+            (3.8, Char(' ', ' ')),
             (1.2, Named(PgUp, "pgup")),
             (1.2, Named(PgDn, "pgdn")),
             (1.2, Named(Left, "<")),
             (1.2, Named(Down, "v")),
             (1.2, Named(Right, ">")),
             (1.2, KeyDef::FullRefresh),
+            (1.2, KeyDef::ToggleKbd("kbd")),
         ],
     ]
 }
 
 impl Osk {
-    pub fn new(width: usize, y0: usize, height: usize) -> Self {
-        let rows = layout();
+    /// `hidden` replaces the keyboard with a single full-width "show" bar.
+    pub fn new(width: usize, y0: usize, height: usize, hidden: bool) -> Self {
+        let rows = if hidden {
+            vec![vec![(1.0, KeyDef::ToggleKbd("show keyboard"))]]
+        } else {
+            layout()
+        };
         let row_h = height / rows.len();
         let mut keys = Vec::new();
         for (ri, row) in rows.iter().enumerate() {
@@ -169,6 +179,7 @@ impl Osk {
             ctrl: ModState::Off,
             alt: ModState::Off,
             pressed: HashMap::new(),
+            toggle_requested: false,
         }
     }
 
@@ -223,6 +234,11 @@ impl Osk {
                 self.draw_key(fb, font, idx, true);
                 dirty.push(self.key_rect(idx));
                 out.push(OskEvent::FullRefresh);
+            }
+            KeyDef::ToggleKbd(_) => {
+                // The whole screen is about to be laid out again.
+                self.toggle_requested = true;
+                return vec![];
             }
             KeyDef::Char(c, shifted) => {
                 let shift_on = self.shift != ModState::Off;
@@ -325,7 +341,7 @@ impl Osk {
             KeyDef::Char(c, shifted) => {
                 if self.shift != ModState::Off { shifted.to_string() } else { c.to_string() }
             }
-            KeyDef::Named(_, l) | KeyDef::Modifier(_, l) => l.to_string(),
+            KeyDef::Named(_, l) | KeyDef::Modifier(_, l) | KeyDef::ToggleKbd(l) => l.to_string(),
             KeyDef::FullRefresh => "rfsh".to_string(),
         };
         let tw = label.chars().count() * font.width;
