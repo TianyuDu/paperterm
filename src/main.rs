@@ -17,15 +17,17 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alacritty_terminal::event::{Event, EventListener, WindowSize};
+use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::{Config, LineDamageBounds, Term, TermDamage};
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite, Options, Shell};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use polling::{Event as PollEvent, Events, PollMode, Poller};
 
-use crate::render::{TermArea, SCREEN_W};
+use crate::render::{Canvas, TermArea};
 
+/// Native panel size, i.e. the default framebuffer of FBFMT_RMPP_RGB565.
+const SCREEN_W: usize = 1620;
 const SCREEN_H: usize = 2160;
 const OSK_H: usize = 460;
 
@@ -87,10 +89,33 @@ impl DirtyRegion {
         });
     }
 
-    fn flush(&mut self, client: &qtfb::QtfbClient) {
+    fn flush(&mut self, client: &mut qtfb::QtfbClient, canvas: &Canvas) {
         if let Some((x, y, w, h)) = self.rect.take() {
-            let _ = client.update_partial(x as i32, y as i32, w as i32, h as i32);
+            let _ = client.present(canvas, x, y, w, h);
         }
+    }
+}
+
+/// Lay out a `w` x `h` screen: terminal on top, OSK band at the bottom.
+fn layout(w: usize, h: usize, font: &font::Psf2Font) -> (TermArea, osk::Osk) {
+    let term_h = h - OSK_H;
+    let area = TermArea {
+        cols: w / font.width,
+        rows: term_h / font.height,
+        cw: font.width,
+        ch: font.height,
+        x0: (w % font.width) / 2,
+        y0: 0,
+    };
+    (area, osk::Osk::new(w, term_h, OSK_H))
+}
+
+fn window_size(area: &TermArea) -> WindowSize {
+    WindowSize {
+        num_cols: area.cols as u16,
+        num_lines: area.rows as u16,
+        cell_width: area.cw as u16,
+        cell_height: area.ch as u16,
     }
 }
 
@@ -134,23 +159,20 @@ fn run() -> std::io::Result<()> {
     };
     let font = font::Psf2Font::parse(font_data).map_err(std::io::Error::other)?;
 
-    // Geometry: terminal on top, OSK band at the bottom.
-    let term_h = SCREEN_H - OSK_H;
-    let area = TermArea {
-        cols: SCREEN_W / font.width,
-        rows: term_h / font.height,
-        cw: font.width,
-        ch: font.height,
-        x0: (SCREEN_W % font.width) / 2,
-        y0: 0,
-    };
+    // Fixed landscape asks the server for a 2160x1620 framebuffer. Otherwise
+    // we take the native portrait one and follow the rotation it reports.
+    let landscape = std::env::var("PAPERTERM_ORIENTATION").as_deref() == Ok("landscape");
+    let (fb_w, fb_h) = if landscape { (SCREEN_H, SCREEN_W) } else { (SCREEN_W, SCREEN_H) };
+    let mut canvas = Canvas::new(fb_w, fb_h);
+    let (mut area, mut kbd) = layout(fb_w, fb_h, &font);
     eprintln!(
         "paperterm: starting, {}x{} cells, font {}x{}, key {}",
         area.cols, area.rows, font.width, font.height, key
     );
 
     // ---- qtfb ----
-    let mut client = qtfb::QtfbClient::connect(key, qtfb::FBFMT_RMPP_RGB565, SCREEN_W, SCREEN_H, 2)?;
+    let mut client =
+        qtfb::QtfbClient::connect(key, qtfb::FBFMT_RMPP_RGB565, fb_w, fb_h, 2, landscape)?;
     // Low-latency waveform for typing. NOTE: server stalls this connection 1s.
     let _ = client.set_refresh_mode(qtfb::REFRESH_MODE_FAST);
 
@@ -165,12 +187,6 @@ fn run() -> std::io::Result<()> {
     );
     let mut parser: Processor<StdSyncHandler> = Processor::new();
 
-    let window_size = WindowSize {
-        num_cols: area.cols as u16,
-        num_lines: area.rows as u16,
-        cell_width: font.width as u16,
-        cell_height: font.height as u16,
-    };
     let mut env = std::collections::HashMap::new();
     env.insert("TERM".into(), "xterm-256color".into());
     env.insert("HOME".into(), "/home/root".into());
@@ -185,7 +201,7 @@ fn run() -> std::io::Result<()> {
         drain_on_exit: false,
         env,
     };
-    let mut pty = tty::new(&pty_options, window_size, 0)?;
+    let mut pty = tty::new(&pty_options, window_size(&area), 0)?;
 
     // ---- polling: key 0 = pty, key 1 = SIGCHLD pipe, key 2 = qtfb socket ----
     let poller = Arc::new(Poller::new()?);
@@ -199,14 +215,10 @@ fn run() -> std::io::Result<()> {
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&sigterm))?;
 
     let palette = palette::Palette::new();
-    let mut kbd = osk::Osk::new(term_h, OSK_H);
 
     // Initial paint: white screen, keyboard, full update.
-    render::fill_rect(client.framebuffer(), 0, 0, SCREEN_W, SCREEN_H, render::WHITE);
-    {
-        let fb = client.framebuffer();
-        kbd.draw_all(fb, &font);
-    }
+    kbd.draw_all(&mut canvas, &font);
+    client.blit(&canvas, 0, 0, fb_w, fb_h);
     client.update_all()?;
 
     let mut events = Events::with_capacity(NonZeroUsize::new(32).unwrap());
@@ -215,6 +227,7 @@ fn run() -> std::io::Result<()> {
     let mut dirty = DirtyRegion::default();
     // Touch-drag scrolling state on the terminal area.
     let mut drag: Option<(i32, i32)> = None; // (dev_id, last_y)
+    let mut rotation = client.rotation;
 
     'main: loop {
         if sigterm.load(Ordering::Relaxed) {
@@ -250,9 +263,25 @@ fn run() -> std::io::Result<()> {
                     };
                     for iev in input {
                         handle_input(
-                            iev, &mut kbd, &mut client, &mut term, &mut pty, &font, &area,
-                            &mut dirty, &mut drag, &mut activity,
+                            iev, &mut kbd, &mut client, &mut canvas, &mut term, &mut pty, &font,
+                            &area, &mut dirty, &mut drag, &mut activity,
                         )?;
+                    }
+                    // The window was rotated: re-lay-out if the upright screen
+                    // changed shape, and repaint everything the new way up.
+                    if client.rotation != rotation {
+                        rotation = client.rotation;
+                        let (w, h) = client.logical_size();
+                        if (w, h) != (canvas.w, canvas.h) {
+                            canvas = Canvas::new(w, h);
+                            (area, kbd) = layout(w, h, &font);
+                            term.resize(GridSize { cols: area.cols, lines: area.rows });
+                            pty.on_resize(window_size(&area));
+                            kbd.draw_all(&mut canvas, &font);
+                            drag = None;
+                            activity = true;
+                        }
+                        dirty.add(0, 0, w, h);
                     }
                 }
                 _ => {}
@@ -277,13 +306,13 @@ fn run() -> std::io::Result<()> {
             };
             term.reset_damage();
 
-            let fb = client.framebuffer();
+            let fb = &mut canvas;
             match damage {
                 None => {
                     for row in 0..area.rows {
                         render::draw_line(fb, &font, &palette, &term, &area, row, 0, area.cols - 1);
                     }
-                    dirty.add(0, area.y0, SCREEN_W, area.rows * area.ch);
+                    dirty.add(0, area.y0, fb.w, area.rows * area.ch);
                 }
                 Some(lines) => {
                     for b in lines {
@@ -300,7 +329,7 @@ fn run() -> std::io::Result<()> {
             }
         }
 
-        dirty.flush(&client);
+        dirty.flush(&mut client, &canvas);
     }
 
     eprintln!("paperterm: exiting");
@@ -313,6 +342,7 @@ fn handle_input(
     ev: qtfb::InputEvent,
     kbd: &mut osk::Osk,
     client: &mut qtfb::QtfbClient,
+    canvas: &mut Canvas,
     term: &mut Term<Listener>,
     pty: &mut tty::Pty,
     font: &font::Psf2Font,
@@ -335,10 +365,7 @@ fn handle_input(
         }
         qtfb::INPUT_TOUCH_PRESS | qtfb::INPUT_PEN_PRESS => {
             if ev.y as usize >= kbd.y0 {
-                let osk_events = {
-                    let fb = client.framebuffer();
-                    kbd.press(ev.dev_id, ev.x, ev.y, fb, font)
-                };
+                let osk_events = kbd.press(ev.dev_id, ev.x, ev.y, canvas, font);
                 process_osk_events(osk_events, client, term, pty, dirty, activity)?;
             } else {
                 *drag = Some((ev.dev_id, ev.y));
@@ -362,10 +389,7 @@ fn handle_input(
             if drag.map(|(id, _)| id) == Some(ev.dev_id) {
                 *drag = None;
             }
-            let osk_events = {
-                let fb = client.framebuffer();
-                kbd.release(ev.dev_id, fb, font)
-            };
+            let osk_events = kbd.release(ev.dev_id, canvas, font);
             process_osk_events(osk_events, client, term, pty, dirty, activity)?;
         }
         _ => {}

@@ -41,6 +41,19 @@ remagic install paperterm
 The app is installed at `/home/root/xovi/exthome/appload/paperterm/`. Open it
 from AppLoad. Run `exit` or use AppLoad's top-center close gesture to leave.
 
+## Orientation
+
+PaperTerm follows the tablet: turn it to landscape and the terminal and
+keyboard re-lay-out to fill the screen (running programs get a `SIGWINCH`).
+This relies on `"supportsRotation": true` in `external.manifest.json`, which
+makes AppLoad report rotation and leave the rotating to us.
+
+If AppLoad does not report rotation on your firmware, pin landscape instead:
+remove `supportsRotation` from the manifest and set
+`"PAPERTERM_ORIENTATION": "landscape"` in its `environment`. PaperTerm then
+asks AppLoad for a 2160x1620 framebuffer and no longer rotates. Do not combine
+the two settings.
+
 ## Building
 
 Install an aarch64 GNU cross-toolchain, then build and stage the AppLoad bundle:

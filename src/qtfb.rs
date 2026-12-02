@@ -7,14 +7,24 @@
 use std::io;
 use std::os::fd::RawFd;
 
+use crate::render::Canvas;
+
 pub const MESSAGE_INITIALIZE: u8 = 0;
 pub const MESSAGE_UPDATE: u8 = 1;
-#[allow(dead_code)]
 pub const MESSAGE_CUSTOM_INITIALIZE: u8 = 2;
 pub const MESSAGE_TERMINATE: u8 = 3;
 pub const MESSAGE_USERINPUT: u8 = 4;
 pub const MESSAGE_SET_REFRESH_MODE: u8 = 5;
 pub const MESSAGE_REQUEST_FULL_REFRESH: u8 = 6;
+/// Server -> client: reason i32 @8 (0 = rotation), rotation i32 @12.
+/// Only apps whose manifest sets `supportsRotation` ever see a non-zero rotation.
+pub const MESSAGE_DEVICE_STATE_CHANGED: u8 = 7;
+pub const MESSAGE_DEVICE_STATE_INIT: u8 = 8;
+
+// How the server has turned our framebuffer (FBController::fbRotation).
+pub const ROTATION_L90: i32 = 1;
+pub const ROTATION_R90: i32 = 2;
+pub const ROTATION_180: i32 = 3;
 
 pub const UPDATE_ALL: i32 = 0;
 pub const UPDATE_PARTIAL: i32 = 1;
@@ -58,14 +68,24 @@ pub struct QtfbClient {
     pub height: usize,
     /// bytes per pixel
     pub bpp: usize,
+    /// Last rotation reported by the server (0 until told otherwise).
+    pub rotation: i32,
 }
 
 // The raw pointer is to a MAP_SHARED region; we are the only writer thread.
 unsafe impl Send for QtfbClient {}
 
 impl QtfbClient {
-    /// Connect and initialize with the default resolution of `format`.
-    pub fn connect(key: i32, format: u8, width: usize, height: usize, bpp: usize) -> io::Result<Self> {
+    /// Connect and initialize with the default resolution of `format`, or
+    /// with exactly `width` x `height` if `custom_size` is set.
+    pub fn connect(
+        key: i32,
+        format: u8,
+        width: usize,
+        height: usize,
+        bpp: usize,
+        custom_size: bool,
+    ) -> io::Result<Self> {
         let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET, 0) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
@@ -94,6 +114,12 @@ impl QtfbClient {
         msg[0] = MESSAGE_INITIALIZE;
         msg[4..8].copy_from_slice(&key.to_le_bytes());
         msg[8] = format;
+        if custom_size {
+            // MESSAGE_CUSTOM_INITIALIZE adds width u16 @10, height u16 @12.
+            msg[0] = MESSAGE_CUSTOM_INITIALIZE;
+            msg[10..12].copy_from_slice(&(width as u16).to_le_bytes());
+            msg[12..14].copy_from_slice(&(height as u16).to_le_bytes());
+        }
         send_all(fd, &msg)?;
 
         // Init reply: shmKey i32 @8, shmSize u64 @16. Server closing without
@@ -155,14 +181,81 @@ impl QtfbClient {
             width,
             height,
             bpp,
+            rotation: 0,
         })
+    }
+
+    /// Size of the upright screen: the framebuffer's, turned if it is rotated.
+    pub fn logical_size(&self) -> (usize, usize) {
+        match self.rotation {
+            ROTATION_L90 | ROTATION_R90 => (self.height, self.width),
+            _ => (self.width, self.height),
+        }
+    }
+
+    /// Upright canvas pixel -> framebuffer pixel. The server draws the
+    /// framebuffer turned by `rotation` (FBController::paint); this undoes it.
+    fn to_fb(&self, x: usize, y: usize) -> (usize, usize) {
+        let (w, h) = (self.width, self.height);
+        match self.rotation {
+            ROTATION_L90 => (w - 1 - y, x),
+            ROTATION_R90 => (y, h - 1 - x),
+            ROTATION_180 => (w - 1 - x, h - 1 - y),
+            _ => (x, y),
+        }
+    }
+
+    /// Framebuffer pixel (as touch/pen events arrive) -> upright canvas pixel.
+    fn from_fb(&self, x: i32, y: i32) -> (i32, i32) {
+        let (w, h) = (self.width as i32, self.height as i32);
+        match self.rotation {
+            ROTATION_L90 => (y, w - 1 - x),
+            ROTATION_R90 => (h - 1 - y, x),
+            ROTATION_180 => (w - 1 - x, h - 1 - y),
+            _ => (x, y),
+        }
+    }
+
+    /// Copy a canvas rect into the framebuffer. Returns the rect written.
+    pub fn blit(&mut self, canvas: &Canvas, x: usize, y: usize, w: usize, h: usize) -> (i32, i32, i32, i32) {
+        let (w, h) = (w.min(canvas.w.saturating_sub(x)), h.min(canvas.h.saturating_sub(y)));
+        if w == 0 || h == 0 {
+            return (0, 0, 0, 0);
+        }
+        let (a, b) = (self.to_fb(x, y), self.to_fb(x + w - 1, y + h - 1));
+        let (fb_w, bpp, rotated) = (self.width, self.bpp, self.rotation != 0);
+        for row in y..y + h {
+            let src = &canvas.px[(row * canvas.w + x) * bpp..(row * canvas.w + x + w) * bpp];
+            if !rotated {
+                let start = (row * fb_w + x) * bpp;
+                self.framebuffer()[start..start + w * bpp].copy_from_slice(src);
+                continue;
+            }
+            for (i, px) in src.chunks_exact(bpp).enumerate() {
+                let (fx, fy) = self.to_fb(x + i, row);
+                let start = (fy * fb_w + fx) * bpp;
+                self.framebuffer()[start..start + bpp].copy_from_slice(px);
+            }
+        }
+        (
+            a.0.min(b.0) as i32,
+            a.1.min(b.1) as i32,
+            (a.0.abs_diff(b.0) + 1) as i32,
+            (a.1.abs_diff(b.1) + 1) as i32,
+        )
+    }
+
+    /// Blit a canvas rect and ask the server to refresh just that region.
+    pub fn present(&mut self, canvas: &Canvas, x: usize, y: usize, w: usize, h: usize) -> io::Result<()> {
+        let (fx, fy, fw, fh) = self.blit(canvas, x, y, w, h);
+        self.update_partial(fx, fy, fw, fh)
     }
 
     pub fn raw_fd(&self) -> RawFd {
         self.fd
     }
 
-    pub fn framebuffer(&mut self) -> &mut [u8] {
+    fn framebuffer(&mut self) -> &mut [u8] {
         unsafe { std::slice::from_raw_parts_mut(self.shm, self.shm_len) }
     }
 
@@ -209,9 +302,10 @@ impl QtfbClient {
         let _ = self.send_msg(&msg);
     }
 
-    /// Drain pending server messages. Returns input events, or Err on
-    /// disconnect (window closed -> we must exit).
-    pub fn drain_events(&self) -> io::Result<Vec<InputEvent>> {
+    /// Drain pending server messages. Returns input events (touch and pen
+    /// in upright canvas coordinates) and records rotation changes, or Err
+    /// on disconnect (window closed -> we must exit).
+    pub fn drain_events(&mut self) -> io::Result<Vec<InputEvent>> {
         let mut out = Vec::new();
         loop {
             let mut buf = [0u8; 32];
@@ -232,14 +326,20 @@ impl QtfbClient {
                 }
                 return Err(e);
             }
+            let field = |at: usize| i32::from_le_bytes(buf[at..at + 4].try_into().unwrap());
             if buf[0] == MESSAGE_USERINPUT && n >= 28 {
-                out.push(InputEvent {
-                    input_type: i32::from_le_bytes(buf[8..12].try_into().unwrap()),
-                    dev_id: i32::from_le_bytes(buf[12..16].try_into().unwrap()),
-                    x: i32::from_le_bytes(buf[16..20].try_into().unwrap()),
-                    y: i32::from_le_bytes(buf[20..24].try_into().unwrap()),
-                    d: i32::from_le_bytes(buf[24..28].try_into().unwrap()),
-                });
+                let input_type = field(8);
+                let (mut x, mut y) = (field(16), field(20));
+                // Virtual-keyboard events carry a key code in x, not a position.
+                if input_type < INPUT_VKB_PRESS {
+                    (x, y) = self.from_fb(x, y);
+                }
+                out.push(InputEvent { input_type, dev_id: field(12), x, y, d: field(24) });
+            } else if matches!(buf[0], MESSAGE_DEVICE_STATE_CHANGED | MESSAGE_DEVICE_STATE_INIT)
+                && n >= 16
+                && field(8) == 0
+            {
+                self.rotation = field(12);
             }
         }
     }
@@ -275,5 +375,42 @@ fn send_all(fd: RawFd, buf: &[u8]) -> io::Result<()> {
             return Err(e);
         }
         return Err(io::Error::new(io::ErrorKind::WriteZero, "short send"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Corner mapping must match FBController::convertPointToQTFBPixels.
+    #[test]
+    fn rotation_matches_server() {
+        let (w, h) = (1620usize, 2160usize);
+        let len = w * h * 2;
+        let shm = unsafe {
+            libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0)
+        };
+        let mut c = QtfbClient { fd: -1, shm: shm as *mut u8, shm_len: len, width: w, height: h, bpp: 2, rotation: 0 };
+        // (rotation, framebuffer pixel under the upright screen's top-left and top-right)
+        for (rot, top_left, top_right) in [
+            (0, (0, 0), (w - 1, 0)),
+            (ROTATION_L90, (w - 1, 0), (w - 1, h - 1)),
+            (ROTATION_R90, (0, h - 1), (0, 0)),
+            (ROTATION_180, (w - 1, h - 1), (0, h - 1)),
+        ] {
+            c.rotation = rot;
+            let (lw, lh) = c.logical_size();
+            assert_eq!(c.to_fb(0, 0), top_left);
+            assert_eq!(c.to_fb(lw - 1, 0), top_right);
+            assert_eq!(c.from_fb(top_right.0 as i32, top_right.1 as i32), (lw as i32 - 1, 0));
+            // A full-screen blit covers the whole framebuffer and lands each pixel.
+            let mut canvas = Canvas::new(lw, lh);
+            canvas.px[(lw - 1) * 2] = 0x12;
+            assert_eq!(c.blit(&canvas, 0, 0, lw, lh), (0, 0, w as i32, h as i32));
+            assert_eq!(c.framebuffer()[(top_right.1 * w + top_right.0) * 2], 0x12);
+            let (_, _, bw, bh) = c.blit(&canvas, 10, 20, 30, 40);
+            assert_eq!(bw * bh, 30 * 40);
+        }
     }
 }
