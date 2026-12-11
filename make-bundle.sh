@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 BIN=target/aarch64-unknown-linux-gnu/release/paperterm
 [ -f "$BIN" ] || {
-  echo "build first: cargo build --release --target aarch64-unknown-linux-gnu" >&2
+  echo "build first: ./build.sh" >&2
   exit 1
 }
 

@@ -30,19 +30,29 @@ flashes the screen.
 
 ## Install
 
-PaperTerm requires a reMarkable Paper Pro with
-[remagic](https://github.com/maximerivest/remagic) installed. Open the remagic
-Store on the tablet and tap **PaperTerm**, or install it from a computer:
+This is a fork of [PaperTerm](https://github.com/maximerivest/paperterm). It
+adds landscape, physical keyboards such as the Type Folio, JetBrains Mono in
+five sizes, a dark mode and an on-screen keyboard that can be hidden.
+
+It requires a reMarkable Paper Pro set up with
+[remagic](https://github.com/maximerivest/remagic), which installs AppLoad
+(0.6.0 or newer is needed for landscape). With the tablet connected, install
+PaperTerm from a computer:
 
 ```sh
-remagic install paperterm
+remagic -catalog https://raw.githubusercontent.com/TianyuDu/paperterm/master/catalog.json install paperterm
 ```
 
-The app is installed at `/home/root/xovi/exthome/appload/paperterm/`. Open it
-from AppLoad. Run `exit` or use AppLoad's top-center close gesture to leave.
+Then open AppLoad on the tablet, tap Reload and open PaperTerm. Run `exit` or
+use AppLoad's top-center close gesture to leave. The app is installed at
+`/home/root/xovi/exthome/appload/paperterm/`.
 
-That installs the published release. For a version with changes that are not
-released yet, such as a fork's, build it yourself: see [Building](#building).
+The same build is on the
+[releases page](https://github.com/TianyuDu/paperterm/releases) as a zip:
+unzip it into a folder named `paperterm` and run `remagic install ./paperterm`.
+
+The remagic Store on the tablet, and `remagic install paperterm` without
+`-catalog`, install the original PaperTerm instead, in place of this one.
 
 ## Hiding the keyboard
 
@@ -132,14 +142,14 @@ the two settings.
 Install an aarch64 GNU cross-toolchain, then build and stage the AppLoad bundle:
 
 ```sh
-cargo build --release --target aarch64-unknown-linux-gnu
-./make-bundle.sh
+./build.sh
 ```
 
 On macOS, [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) does
 the job of the cross-toolchain (`brew install rustup cargo-zigbuild`, then
-`rustup target add aarch64-unknown-linux-gnu`): run `cargo zigbuild` in place
-of `cargo build` above.
+`rustup target add aarch64-unknown-linux-gnu`); `build.sh` uses it when it is
+installed. The script also keeps the folder names of the machine it runs on
+out of the program.
 
 The device uses glibc 2.39. The staged app is written to `dist/paperterm/` and
 can be installed locally with `remagic install ./dist/paperterm`, or by copying

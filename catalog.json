@@ -1,0 +1,12 @@
+{
+  "apps": [
+    {
+      "id": "paperterm",
+      "name": "PaperTerm",
+      "description": "A real terminal for your tablet. This fork adds landscape, physical keyboards such as the Type Folio, and JetBrains Mono in five sizes.",
+      "version": "0.1.0-td.1",
+      "url": "https://github.com/TianyuDu/paperterm/releases/download/v0.1.0-td.1/paperterm-0.1.0-td.1.zip",
+      "sha256": "6cca7bd1b0b5344436e4709fc849d58b8a1025892af87bb9709b2156a940b264"
+    }
+  ]
+}
