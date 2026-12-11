@@ -317,6 +317,11 @@ fn run() -> std::io::Result<()> {
     let mut activity = true; // force first render
     let mut repaint = false; // redraw every terminal line, not just damaged ones
     let mut dirty = DirtyRegion::default();
+    // Show the whole first frame once more, along with the terminal's first
+    // lines. AppLoad forgets a full update when a partial one reaches it
+    // before the next frame is drawn (QQuickPaintedItem::update), and the two
+    // wait out the stall above together, so the keyboard would stay blank.
+    dirty.add(0, 0, w, h);
     // Touch-drag scrolling state on the terminal area.
     let mut drag: Option<(i32, i32)> = None; // (dev_id, last_y)
     let mut rotation = client.rotation;
