@@ -243,16 +243,21 @@ fn run() -> std::io::Result<()> {
     // we take the native portrait one and follow the rotation it reports.
     let landscape = std::env::var("PAPERTERM_ORIENTATION").as_deref() == Ok("landscape");
     let (fb_w, fb_h) = if landscape { (SCREEN_H, SCREEN_W) } else { (SCREEN_W, SCREEN_H) };
-    let mut canvas = Canvas::new(fb_w, fb_h, settings.dark);
-    let (mut font, mut area, mut kbd) = layout(fb_w, fb_h, settings)?;
-    eprintln!(
-        "paperterm: starting, {}x{} cells, font {}x{}, key {}",
-        area.cols, area.rows, font.width, font.height, key
-    );
 
     // ---- qtfb ----
     let mut client =
         qtfb::QtfbClient::connect(key, qtfb::FBFMT_RMPP_RGB565, fb_w, fb_h, 2, landscape)?;
+    // Start out the way the tablet is turned: with it on its side (as in the
+    // Type Folio) the first frame, and the shell's first prompt, are already
+    // in landscape.
+    client.wait_for_rotation(Duration::from_millis(300))?;
+    let (w, h) = client.logical_size();
+    let mut canvas = Canvas::new(w, h, settings.dark);
+    let (mut font, mut area, mut kbd) = layout(w, h, settings)?;
+    eprintln!(
+        "paperterm: starting, {}x{} cells, font {}x{}, key {}",
+        area.cols, area.rows, font.width, font.height, key
+    );
     // Low-latency waveform for typing. NOTE: server stalls this connection 1s.
     let _ = client.set_refresh_mode(qtfb::REFRESH_MODE_FAST);
 
@@ -304,7 +309,7 @@ fn run() -> std::io::Result<()> {
 
     // Initial paint: white screen, keyboard, full update.
     kbd.draw_all(&mut canvas, &font);
-    client.blit(&canvas, 0, 0, fb_w, fb_h);
+    client.blit(&canvas, 0, 0, w, h);
     client.update_all()?;
 
     let mut events = Events::with_capacity(NonZeroUsize::new(32).unwrap());

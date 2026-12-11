@@ -116,6 +116,8 @@ the colours programs ask for instead.
 
 PaperTerm follows the tablet: turn it to landscape and the terminal and
 keyboard re-lay-out to fill the screen (running programs get a `SIGWINCH`).
+It also starts out the way the tablet is turned, so in the Type Folio it
+opens in landscape straight away.
 This relies on `"supportsRotation": true` in `external.manifest.json`, which
 makes AppLoad report rotation and leave the rotating to us.
 

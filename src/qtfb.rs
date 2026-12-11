@@ -6,6 +6,7 @@
 
 use std::io;
 use std::os::fd::RawFd;
+use std::time::{Duration, Instant};
 
 use crate::render::Canvas;
 
@@ -74,6 +75,8 @@ pub struct QtfbClient {
     pub bpp: usize,
     /// Last rotation reported by the server (0 until told otherwise).
     pub rotation: i32,
+    /// Whether the server has reported a rotation at all.
+    rotation_known: bool,
 }
 
 // The raw pointer is to a MAP_SHARED region; we are the only writer thread.
@@ -186,7 +189,31 @@ impl QtfbClient {
             height,
             bpp,
             rotation: 0,
+            rotation_known: false,
         })
+    }
+
+    /// Wait until the server has said how the window is turned, so that the
+    /// first frame can be laid out for it instead of upright and then again
+    /// a moment later. AppLoad says so right after the handshake; a server
+    /// that never does costs `timeout`, once. Returns whether it did.
+    pub fn wait_for_rotation(&mut self, timeout: Duration) -> io::Result<bool> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            // Once known, only linger for a correction that is already on its way.
+            let left = deadline.saturating_duration_since(Instant::now());
+            let wait = if self.rotation_known { left.min(Duration::from_millis(20)) } else { left };
+            let mut pfd = libc::pollfd { fd: self.fd, events: libc::POLLIN, revents: 0 };
+            let ready = unsafe { libc::poll(&mut pfd, 1, wait.as_millis() as libc::c_int) };
+            if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            if ready <= 0 {
+                return Ok(self.rotation_known);
+            }
+            // Nothing can be touched before the first frame is up.
+            self.drain_events()?;
+        }
     }
 
     /// Size of the upright screen: the framebuffer's, turned if it is rotated.
@@ -344,6 +371,7 @@ impl QtfbClient {
                 && field(8) == 0
             {
                 self.rotation = field(12);
+                self.rotation_known = true;
             }
         }
     }
@@ -395,7 +423,16 @@ mod tests {
             libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0)
         };
-        let mut c = QtfbClient { fd: -1, shm: shm as *mut u8, shm_len: len, width: w, height: h, bpp: 2, rotation: 0 };
+        let mut c = QtfbClient {
+            fd: -1,
+            shm: shm as *mut u8,
+            shm_len: len,
+            width: w,
+            height: h,
+            bpp: 2,
+            rotation: 0,
+            rotation_known: false,
+        };
         // (rotation, framebuffer pixel under the upright screen's top-left and top-right)
         for (rot, top_left, top_right) in [
             (0, (0, 0), (w - 1, 0)),
@@ -416,5 +453,54 @@ mod tests {
             let (_, _, bw, bh) = c.blit(&canvas, 10, 20, 30, 40);
             assert_eq!(bw * bh, 30 * 40);
         }
+    }
+
+    /// The first frame waits for the rotation the server reports at start.
+    #[test]
+    fn first_layout_waits_for_the_reported_rotation() {
+        let (w, h) = (1620usize, 2160usize);
+        let client = |fd| {
+            let shm = unsafe {
+                libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0)
+            };
+            QtfbClient {
+                fd,
+                shm: shm as *mut u8,
+                shm_len: 4096,
+                width: w,
+                height: h,
+                bpp: 2,
+                rotation: 0,
+                rotation_known: false,
+            }
+        };
+        let pair = || {
+            let mut fds = [0; 2];
+            assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_DGRAM, 0, fds.as_mut_ptr()) }, 0);
+            unsafe { libc::fcntl(fds[0], libc::F_SETFL, libc::O_NONBLOCK) };
+            (fds[0], fds[1])
+        };
+        let state = |kind: u8, rotation: i32| {
+            let mut msg = [0u8; 32];
+            msg[0] = kind;
+            msg[12..16].copy_from_slice(&rotation.to_le_bytes());
+            msg
+        };
+
+        // AppLoad reports the window on its side: no upright frame first.
+        let (ours, server) = pair();
+        let mut c = client(ours);
+        send_all(server, &state(MESSAGE_DEVICE_STATE_INIT, ROTATION_L90)).unwrap();
+        let started = Instant::now();
+        assert!(c.wait_for_rotation(Duration::from_secs(5)).unwrap());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(c.logical_size(), (h, w));
+
+        // A server that says nothing: upright, after the timeout and no longer.
+        let (ours, _server) = pair();
+        let mut c = client(ours);
+        assert!(!c.wait_for_rotation(Duration::from_millis(50)).unwrap());
+        assert_eq!(c.logical_size(), (w, h));
     }
 }
