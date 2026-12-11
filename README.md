@@ -6,6 +6,28 @@ Built on `alacritty_terminal` (alacritty's headless core: VTE parsing, PTY, grid
 damage tracking) with a custom e-ink renderer speaking the qtfb shared-memory
 framebuffer protocol, packaged as an AppLoad (xovi) app.
 
+## This fork
+
+This is a fork of [PaperTerm](https://github.com/maximerivest/paperterm). It
+adds:
+
+- **The Type Folio.** The keyboard types into the terminal, with Shift and
+  Caps Lock, Esc, Ctrl combinations, arrows and key repeat. Keys reach
+  PaperTerm only while it is the app in front. See
+  [Physical keyboards](#physical-keyboards).
+- **Landscape.** The terminal follows the way the tablet is turned, and starts
+  out that way. See [Orientation](#orientation).
+- **Fonts and colours.** JetBrains Mono in five sizes, a dark mode, and
+  black-and-white text that stays readable on e-ink. See [Font](#font) and
+  [Colours](#colours).
+- **A keyboard that gets out of the way.** The on-screen keyboard collapses
+  into a slim bar, and starts hidden when a physical keyboard is attached. See
+  [Hiding the keyboard](#hiding-the-keyboard).
+
+It was developed on a Paper Pro with firmware 3.30 and AppLoad 0.6.0. To get
+it, see [Install](#install); the builds are on the
+[releases page](https://github.com/TianyuDu/paperterm/releases).
+
 ## Architecture
 
 ```
@@ -24,17 +46,14 @@ framebuffer protocol, packaged as an AppLoad (xovi) app.
  AppLoad/xochitl compositor → e-ink panel (only touched pixels refresh)
 ```
 
-Input (touch / on-screen keyboard / physical keyboards) arrives over the same
-qtfb channel; the OSK is drawn by us and partial-updated so typing never
-flashes the screen.
+Touch and pen input arrives over the same qtfb channel; the OSK is drawn by us
+and partial-updated so typing never flashes the screen. Physical keyboards are
+read from the kernel's input devices instead: see
+[Physical keyboards](#physical-keyboards).
 
 ## Install
 
-This is a fork of [PaperTerm](https://github.com/maximerivest/paperterm). It
-adds landscape, physical keyboards such as the Type Folio, JetBrains Mono in
-five sizes, a dark mode and an on-screen keyboard that can be hidden.
-
-It requires a reMarkable Paper Pro set up with
+This fork requires a reMarkable Paper Pro set up with
 [remagic](https://github.com/maximerivest/remagic), which installs AppLoad
 (0.6.0 or newer is needed for landscape). With the tablet connected, install
 PaperTerm from a computer:
