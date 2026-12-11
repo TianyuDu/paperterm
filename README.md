@@ -61,7 +61,7 @@ bar and give its space to the terminal; tap `kbd` again, in the same corner,
 to bring it back. `pgup`, `pgdn` and `rfsh` stay where they are too. Useful
 with a physical keyboard.
 
-The bar also has `font -` and `font +`, which step the terminal through five
+The bar also has `A-` and `A+`, which step the terminal through five
 font sizes (12x24, 16x32, 20x40, 24x48, 32x64), and `dark` / `light`, which
 switches the whole screen between black-on-white and white-on-black. Both are
 remembered for the next start, in `~/.config/paperterm/state`; until a size

@@ -178,9 +178,11 @@ impl Osk {
     ) -> Self {
         use KeyAction::{PgDn, PgUp};
         use KeyDef::{FontStep, FullRefresh, Label, Named, ToggleDark, ToggleKbd};
+        // The font-size keys are as small as `pgup`, so what they say is kept
+        // short enough to fit at the largest font size, upright too.
         let mut row = vec![
-            (2.4, if can_shrink { FontStep(-1, "font -") } else { Label("smallest") }),
-            (2.4, if can_grow { FontStep(1, "font +") } else { Label("largest") }),
+            (1.2, if can_shrink { FontStep(-1, "A-") } else { Label("min") }),
+            (1.2, if can_grow { FontStep(1, "A+") } else { Label("max") }),
             (2.0, ToggleDark(if dark { "light" } else { "dark" })),
         ];
         // Then the keyboard's bottom row in the same units, so that the keys
@@ -414,5 +416,31 @@ impl Osk {
         let tx = k.x + k.w.saturating_sub(tw) / 2;
         let ty = k.y + k.h.saturating_sub(font.height) / 2;
         render::draw_text(fb, font, tx, ty, &label, fg, bg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bar's font-size keys are as small as `pgup`, and what they say
+    /// still fits at the largest font size (32 pixels a character), with the
+    /// screen upright or on its side.
+    #[test]
+    fn font_size_keys_are_as_small_as_the_page_keys() {
+        for width in [1620, 2160] {
+            for (can_shrink, can_grow) in [(true, true), (false, true), (true, false)] {
+                let bar = Osk::bar(width, 0, 96, can_shrink, can_grow, false);
+                let is_pgup = |k: &&Key| matches!(k.def, KeyDef::Named(KeyAction::PgUp, _));
+                let pgup = bar.keys.iter().find(is_pgup).unwrap();
+                for key in &bar.keys[..2] {
+                    let (KeyDef::FontStep(_, label) | KeyDef::Label(label)) = key.def else {
+                        panic!("the bar starts with the two font-size keys");
+                    };
+                    assert_eq!(key.w, pgup.w);
+                    assert!(label.len() * 32 + 16 <= key.w, "{label:?} in {} pixels", key.w);
+                }
+            }
+        }
     }
 }

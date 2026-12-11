@@ -714,7 +714,7 @@ mod tests {
             dump(&canvas, &format!("bar-font{font_idx}"));
             assert_eq!((area.cw, area.ch), [(12, 24), (16, 32), (20, 40), (24, 48), (32, 64)][font_idx]);
             assert_eq!(area.cols, w / area.cw);
-            for (x, want) in [(10, first), (bar_key_x(w, 2.4), second)] {
+            for (x, want) in [(10, first), (bar_key_x(w, 1.2), second)] {
                 bar.request = None;
                 assert!(bar.press(0, x, h as i32 - 10, &mut canvas, &font).is_empty());
                 assert_eq!(bar.request, want);
@@ -781,7 +781,7 @@ mod tests {
             assert_eq!(resolve(NamedColor::Background), paper);
 
             // The bar's third key asks to switch.
-            assert!(bar.press(0, bar_key_x(w, 4.8), h as i32 - 10, &mut canvas, &font).is_empty());
+            assert!(bar.press(0, bar_key_x(w, 2.4), h as i32 - 10, &mut canvas, &font).is_empty());
             assert_eq!(bar.request, Some(osk::Request::ToggleDark));
         }
     }
