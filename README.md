@@ -58,6 +58,31 @@ remembered for the next start, in `~/.config/paperterm/state`; until a size
 has been chosen, PaperTerm starts in the `PAPERTERM_FONT` size (default 24x48,
 which gives 90 columns in landscape and 67 in portrait).
 
+## Physical keyboards
+
+The Type Folio works as a keyboard does on a computer, with the US layout:
+PaperTerm reads its keys itself, so Esc, Ctrl combinations and auto-repeat
+all behave. `Shift`+`Tab` is back-tab and `Shift`+`Backspace` deletes
+forward. Right Alt with an arrow key gives `pgup`, `pgdn`, `home` and `end`.
+The Type Folio has no key for `` ` `` and `~`: `Shift`+`Esc` types `~` and
+Right Alt+`Esc` types `` ` ``. Its two keys right of `P` type `[` and `]`,
+and `{` and `}` with `Shift`. Any other keyboard the tablet recognises is
+read the same way, but only the Type Folio has been tried.
+
+With a keyboard attached when PaperTerm starts, the on-screen keyboard starts
+hidden; the `kbd` key brings it back.
+
+The keyboard still belongs to the tablet: a key reaches the shell only once
+AppLoad has confirmed that the PaperTerm window has the keyboard focus, so
+nothing typed into a notebook ends up in a terminal left open behind it. While
+you type here PaperTerm holds the keyboard for itself, so the tablet's own
+shortcuts stay out of the way, and gives it back at the first touch of the
+screen, pen or power button, or after ten seconds without a key. If typing
+does nothing, tap the terminal once to give it the focus.
+
+Set `"PAPERTERM_KEYBOARD": "shared"` in the manifest's `environment` to never
+hold the keyboard, or `"off"` to ignore physical keyboards.
+
 ## Font
 
 The typeface is [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono)

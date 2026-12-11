@@ -44,6 +44,10 @@ pub const INPUT_PEN_PRESS: i32 = 0x20;
 pub const INPUT_PEN_RELEASE: i32 = 0x21;
 #[allow(dead_code)]
 pub const INPUT_PEN_UPDATE: i32 = 0x22;
+/// A key of a physical keyboard, as a Qt key code in x. Sent only to the
+/// window with the keyboard focus, and not for every key: see hwkbd.rs.
+pub const INPUT_BTN_PRESS: i32 = 0x30;
+pub const INPUT_BTN_RELEASE: i32 = 0x31;
 pub const INPUT_VKB_PRESS: i32 = 0x40;
 #[allow(dead_code)]
 pub const INPUT_VKB_RELEASE: i32 = 0x41;
@@ -330,8 +334,8 @@ impl QtfbClient {
             if buf[0] == MESSAGE_USERINPUT && n >= 28 {
                 let input_type = field(8);
                 let (mut x, mut y) = (field(16), field(20));
-                // Virtual-keyboard events carry a key code in x, not a position.
-                if input_type < INPUT_VKB_PRESS {
+                // Key events carry a key code in x, not a position.
+                if input_type < INPUT_BTN_PRESS {
                     (x, y) = self.from_fb(x, y);
                 }
                 out.push(InputEvent { input_type, dev_id: field(12), x, y, d: field(24) });

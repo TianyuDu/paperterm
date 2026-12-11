@@ -13,6 +13,8 @@ pub enum KeyAction {
     Enter,
     Backspace,
     Tab,
+    /// Shift+Tab.
+    BackTab,
     Esc,
     Up,
     Down,
@@ -58,6 +60,7 @@ pub fn encode(action: KeyAction, ctrl: bool, alt: bool, mode: TermMode) -> Vec<u
         KeyAction::Enter => out.push(b'\r'),
         KeyAction::Backspace => out.push(0x7f),
         KeyAction::Tab => out.push(b'\t'),
+        KeyAction::BackTab => out.extend_from_slice(b"\x1b[Z"),
         KeyAction::Esc => out.push(0x1b),
         KeyAction::Up | KeyAction::Down | KeyAction::Right | KeyAction::Left => {
             let ch = match action {

@@ -2,6 +2,7 @@
 //! alacritty_terminal core + native qtfb client + PSF2 renderer + on-screen keyboard.
 
 mod font;
+mod hwkbd;
 mod keys;
 mod osk;
 mod palette;
@@ -15,7 +16,7 @@ use std::os::unix::io::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -234,6 +235,9 @@ fn run() -> std::io::Result<()> {
     let saved = state_file().and_then(|file| std::fs::read_to_string(file).ok());
     let env_font = std::env::var("PAPERTERM_FONT").ok();
     let mut settings = Settings::initial(saved.as_deref(), env_font.as_deref());
+    // With a keyboard attached, start with the on-screen one out of the way.
+    let keyboard_setting = std::env::var("PAPERTERM_KEYBOARD").ok();
+    settings.kbd_hidden = hwkbd::Keyboards::attached(keyboard_setting.as_deref());
 
     // Fixed landscape asks the server for a 2160x1620 framebuffer. Otherwise
     // we take the native portrait one and follow the rotation it reports.
@@ -286,6 +290,9 @@ fn run() -> std::io::Result<()> {
         poller.add_with_mode(&FdSource(client.raw_fd()), PollEvent::readable(2), PollMode::Level)?;
     }
 
+    // Physical keyboards: key 3 = every input device (see hwkbd.rs).
+    let mut keyboards = hwkbd::Keyboards::new(keyboard_setting.as_deref());
+
     let sigterm = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&sigterm))?;
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&sigterm))?;
@@ -316,6 +323,9 @@ fn run() -> std::io::Result<()> {
 
         events.clear();
         poller.wait(&mut events, Some(Duration::from_millis(300)))?;
+        let now = Instant::now();
+        keyboards.tick(&poller, now);
+        let mut typed = Vec::new();
 
         for ev in events.iter() {
             match ev.key {
@@ -342,6 +352,10 @@ fn run() -> std::io::Result<()> {
                         Err(_) => break 'main, // window closed
                     };
                     for iev in input {
+                        if matches!(iev.input_type, qtfb::INPUT_BTN_PRESS | qtfb::INPUT_BTN_RELEASE) {
+                            typed.extend(keyboards.proof(now));
+                            continue;
+                        }
                         handle_input(
                             iev, &mut kbd, &mut client, &mut canvas, &mut term, &mut pty, &font,
                             &area, &mut dirty, &mut drag, &mut activity,
@@ -381,8 +395,12 @@ fn run() -> std::io::Result<()> {
                         dirty.add(0, 0, w, h);
                     }
                 }
+                hwkbd::POLL_KEY => typed.extend(keyboards.read(&poller, now)),
                 _ => {}
             }
+        }
+        for (action, ctrl, alt) in typed {
+            send_key(action, ctrl, alt, &mut term, &mut pty, &mut activity)?;
         }
 
         // Term-emitted events (query replies etc.).
@@ -453,12 +471,7 @@ fn handle_input(
         // AppLoad system virtual keyboard (if the user opens it): press only.
         qtfb::INPUT_VKB_PRESS => {
             if let Some((action, ctrl, alt)) = keys::decode_vkb(ev.x) {
-                let bytes = keys::encode(action, ctrl, alt, *term.mode());
-                write_pty(pty, &bytes)?;
-                if term.grid().display_offset() != 0 {
-                    term.scroll_display(Scroll::Bottom);
-                    *activity = true;
-                }
+                send_key(action, ctrl, alt, term, pty, activity)?;
             }
         }
         qtfb::INPUT_TOUCH_PRESS | qtfb::INPUT_PEN_PRESS => {
@@ -505,14 +518,7 @@ fn process_osk_events(
 ) -> std::io::Result<()> {
     for oev in events {
         match oev {
-            osk::OskEvent::Send(action, ctrl, alt) => {
-                let bytes = keys::encode(action, ctrl, alt, *term.mode());
-                write_pty(pty, &bytes)?;
-                if term.grid().display_offset() != 0 {
-                    term.scroll_display(Scroll::Bottom);
-                    *activity = true;
-                }
-            }
+            osk::OskEvent::Send(action, ctrl, alt) => send_key(action, ctrl, alt, term, pty, activity)?,
             osk::OskEvent::FullRefresh => {
                 let _ = client.request_full_refresh();
             }
@@ -522,6 +528,23 @@ fn process_osk_events(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Type a key into the terminal, and come back from the scrollback to see it.
+fn send_key(
+    action: keys::KeyAction,
+    ctrl: bool,
+    alt: bool,
+    term: &mut Term<Listener>,
+    pty: &mut tty::Pty,
+    activity: &mut bool,
+) -> std::io::Result<()> {
+    write_pty(pty, &keys::encode(action, ctrl, alt, *term.mode()))?;
+    if term.grid().display_offset() != 0 {
+        term.scroll_display(Scroll::Bottom);
+        *activity = true;
     }
     Ok(())
 }
