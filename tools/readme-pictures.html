@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PaperTerm: the README's pictures</title>
+<!--
+  The pictures at the top of the README, one <section> each, drawn as glass
+  over a wallpaper. tools/readme-pictures.sh opens this page in Chrome once
+  per section (readme-pictures.html#hero and so on) and saves what it shows;
+  its list gives each section's width and height, as set here.
+  The terminal screens (landscape.png, keyboard.png, dark.png, sizes.png) are
+  PaperTerm's own drawing; the script puts them next to this page.
+-->
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; }
+  body {
+    font-family: system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #fff;
+    -webkit-font-smoothing: antialiased;
+  }
+  .defs { position: absolute; width: 0; height: 0; }
+  h1, h2, p, figure { margin: 0; }
+
+  /* One picture. The script shows the one named after the # in the address. */
+  .asset { display: none; position: relative; overflow: hidden; }
+  .asset.shown { display: block; }
+
+  /* A scene: a rounded piece of wallpaper for the glass to float over. */
+  .scene {
+    position: absolute; inset: var(--inset, 0);
+    border-radius: var(--scene-r, 40px);
+    overflow: hidden;
+  }
+  .wall {
+    position: absolute; width: 1800px; height: 1400px;
+    background:
+      radial-gradient(760px 620px at 14% 16%, #2fb4ff 0%, rgba(47, 180, 255, 0) 62%),
+      radial-gradient(700px 640px at 86% 10%, #8f5cff 0%, rgba(143, 92, 255, 0) 64%),
+      radial-gradient(820px 700px at 82% 90%, #ff4f9a 0%, rgba(255, 79, 154, 0) 60%),
+      radial-gradient(760px 640px at 12% 94%, #12cdbb 0%, rgba(18, 205, 187, 0) 60%),
+      radial-gradient(520px 440px at 52% 52%, #3147e6 0%, rgba(49, 71, 230, 0) 70%),
+      linear-gradient(135deg, #0a1c66 0%, #2a1878 50%, #57146c 100%);
+  }
+  .wall svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* Glass. The script at the end of the page gives every piece its layers:
+     what is behind it, bent at the rim and blurred; a tint; light on the rim. */
+  .glass {
+    /* Set afresh on every piece, so glass on glass does not take them over. */
+    --r: 28px;      /* corner radius */
+    --rim: 16px;    /* how wide the bending rim is */
+    --blur: 5px;
+    --bright: 1.08;
+    --tint: linear-gradient(180deg, rgba(255, 255, 255, .18) 0%, rgba(255, 255, 255, .05) 44%, rgba(255, 255, 255, .11) 100%);
+    position: relative;
+    border-radius: var(--r);
+    box-shadow: 0 26px 50px -18px rgba(5, 8, 45, .62), 0 6px 16px -4px rgba(5, 8, 45, .30);
+  }
+  .glass > .g { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+  .g-frost {
+    backdrop-filter: var(--lens,) blur(var(--blur)) saturate(185%) brightness(var(--bright));
+    background: var(--tint);
+  }
+  .g-shine {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, .12),
+      inset 0 1px 1px rgba(255, 255, 255, .55),
+      inset 0 16px 24px -16px rgba(255, 255, 255, .34),
+      inset 0 -10px 18px -10px rgba(255, 255, 255, .20),
+      inset 0 0 14px rgba(255, 255, 255, .10);
+  }
+  .g-rim {
+    padding: 1.5px;
+    background: linear-gradient(135deg,
+      rgba(255, 255, 255, .98) 0%, rgba(255, 255, 255, .22) 24%, rgba(255, 255, 255, .05) 50%,
+      rgba(255, 255, 255, .16) 76%, rgba(255, 255, 255, .85) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  /* What the glass holds goes in elements, never bare text, so that it is
+     painted over the layers. */
+  .glass > :not(.g) { position: relative; }
+  /* Smoked glass, for text to sit on. */
+  .glass.dim {
+    --tint: linear-gradient(180deg, rgba(16, 20, 76, .36) 0%, rgba(16, 20, 76, .26) 100%);
+    --blur: 14px;
+    --bright: 1.0;
+  }
+
+  .icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .icon text { fill: currentColor; stroke: none; font-weight: 650; font-size: 14px; letter-spacing: .02em; }
+  .ink { text-shadow: 0 1px 2px rgba(4, 10, 70, .40); }
+
+  /* The tablet: a slab of glass with the screen set into it. */
+  .tablet { --r: 30px; --rim: 13px; padding: var(--bezel, 14px); }
+  .tablet > img {
+    display: block; width: 100%; border-radius: 9px;
+    box-shadow: 0 0 0 1px rgba(8, 12, 60, .38), 0 1px 0 1.5px rgba(255, 255, 255, .22);
+  }
+  .tile { display: grid; place-items: center; flex: none; --rim: 9px; }
+  .caption {
+    --r: 17px; --rim: 9px; height: 34px; padding: 0 16px; display: inline-flex; align-items: center;
+    font-size: 13.5px; font-weight: 550; white-space: nowrap;
+  }
+  .caption b {
+    font: 600 12.5px ui-monospace, "SF Mono", Menlo, monospace;
+    margin: 0 5px; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, .18);
+  }
+
+  /* ---- the hero ---- */
+  #hero { width: 860px; height: 782px; }
+  #hero .title {
+    --r: 46px; --rim: 20px; position: absolute; left: 50%; top: 24px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 16px; padding: 14px 34px 14px 14px; white-space: nowrap;
+  }
+  #hero .tile { --r: 19px; width: 64px; height: 64px; }
+  #hero .tile .icon { width: 36px; height: 36px; stroke-width: 2.4; }
+  #hero h1 { font-size: 33px; line-height: 38px; font-weight: 700; letter-spacing: -.02em; text-shadow: 0 1px 3px rgba(4, 10, 70, .35); }
+  #hero .title p { margin-top: 1px; font-size: 15.5px; line-height: 21px; font-weight: 500; color: rgba(255, 255, 255, .93); }
+  #hero .tablet { position: absolute; left: 44px; top: 130px; width: 772px; }
+  #hero .dock {
+    --r: 27px; --rim: 16px; position: absolute; left: 50%; top: 704px; transform: translateX(-50%);
+    height: 54px; padding: 0 28px; display: flex; align-items: center; gap: 28px; white-space: nowrap;
+    font-size: 14.5px; font-weight: 600;
+  }
+  #hero .dock span { display: flex; align-items: center; gap: 8px; }
+  #hero .dock .icon { width: 21px; height: 21px; }
+
+  /* ---- the buttons under the hero ---- */
+  .pill { height: 52px; }
+  .pill .scene { --inset: 6px; --scene-r: 20px; box-shadow: 0 3px 6px -1px rgba(30, 30, 110, .45); }
+  .pill .glass {
+    position: absolute; inset: 0; --r: 20px; --rim: 9px; --blur: 2px; box-shadow: none;
+    --tint: linear-gradient(180deg, rgba(255, 255, 255, .30) 0%, rgba(255, 255, 255, .04) 52%, rgba(255, 255, 255, .14) 100%);
+    display: grid; place-items: center; font-size: 14.5px; font-weight: 600; white-space: nowrap;
+  }
+
+  /* ---- the six cards ---- */
+  .card { width: 412px; height: 222px; }
+  .card .scene { --inset: 2px 4px; --scene-r: 30px; }
+  .card .scene > .glass { position: absolute; inset: 12px; --r: 20px; --rim: 14px; padding: 16px 20px 0 16px; }
+  .card header { display: flex; align-items: center; gap: 12px; }
+  .card .tile { --r: 13px; width: 42px; height: 42px; --blur: 3px; box-shadow: 0 6px 14px -6px rgba(5, 8, 45, .6); }
+  .card h2 { font-size: 18.5px; line-height: 24px; font-weight: 680; letter-spacing: -.01em; }
+  .card p { margin: 11px 0 0 2px; font-size: 14px; line-height: 20.5px; font-weight: 450; color: rgba(255, 255, 255, .92); }
+  .card code { font: 500 12.5px ui-monospace, "SF Mono", Menlo, monospace; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, .16); }
+
+  /* ---- two more screens ---- */
+  #screens { width: 860px; height: 400px; }
+  #screens figure { position: absolute; top: 24px; width: 398px; text-align: center; }
+  #screens .tablet { --bezel: 11px; --r: 24px; --rim: 10px; }
+  #screens .tablet > img { border-radius: 7px; }
+  #screens .caption { margin-top: 14px; }
+
+  /* ---- the five sizes ---- */
+  #sizes { width: 860px; height: 256px; text-align: center; }
+  #sizes .strip { --r: 22px; --rim: 10px; position: absolute; left: 22px; top: 24px; width: 816px; padding: 11px; }
+  #sizes .strip > img { display: block; width: 100%; border-radius: 7px; box-shadow: 0 0 0 1px rgba(8, 12, 60, .38); }
+  #sizes .caption { position: absolute; left: 50%; top: 198px; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+
+<svg class="defs" aria-hidden="true">
+  <defs id="defs">
+    <symbol id="i-prompt" viewBox="0 0 24 24"><path d="M5 6.5 10.5 12 5 17.5"/><path d="M12.5 17.5H19"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M6.5 14h.01M17.5 14h.01M9.8 14h4.4"/></symbol>
+    <symbol id="i-turn" viewBox="0 0 24 24"><rect x="2.5" y="10" width="14" height="10" rx="2.6"/><path d="M8 5.2a9.5 9.5 0 0 1 12.6 6.4"/><path d="M21.6 7.6 20.7 11.8 16.7 10.4"/></symbol>
+    <symbol id="i-ink" viewBox="0 0 24 24"><path d="M12 3c3.3 4 5.7 7 5.7 10.3a5.7 5.7 0 0 1-11.4 0C6.3 10 8.7 7 12 3z"/><path d="M9.2 13.8a2.9 2.9 0 0 0 2.3 2.8"/></symbol>
+    <symbol id="i-size" viewBox="0 0 24 24"><text x="12" y="17.2" text-anchor="middle">Aa</text></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 14.3A8.3 8.3 0 1 1 9.7 3.8a6.6 6.6 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-fold" viewBox="0 0 24 24"><rect x="3" y="3.8" width="18" height="10.4" rx="2.6"/><path d="M7 7.4h.01M10.4 7.4h.01M13.7 7.4h.01M17 7.4h.01M9.3 10.6h5.4"/><path d="M8.8 17.6 12 20.4l3.2-2.8"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.6 3.6 8 12 12.4 20.4 8 12 3.6z"/><path d="M3.6 12 12 16.4 20.4 12"/><path d="M3.6 16 12 20.4 20.4 16"/></symbol>
+  </defs>
+</svg>
+
+<!-- The wallpaper's ribbons, copied into every scene. -->
+<template id="ribbons">
+  <svg viewBox="0 0 1800 1400" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="rib-a" x1="0" x2="1"><stop offset="0" stop-color="#9be8ff" stop-opacity="0"/><stop offset=".45" stop-color="#d2f6ff" stop-opacity=".85"/><stop offset="1" stop-color="#8ea2ff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="rib-b" x1="0" x2="1"><stop offset="0" stop-color="#ff9ad0" stop-opacity="0"/><stop offset=".5" stop-color="#ffd0ea" stop-opacity=".7"/><stop offset="1" stop-color="#b79bff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="rib-c" x1="0" x2="1"><stop offset="0" stop-color="#6dffe6" stop-opacity="0"/><stop offset=".55" stop-color="#b9fff2" stop-opacity=".6"/><stop offset="1" stop-color="#6db8ff" stop-opacity="0"/></linearGradient>
+      <filter id="rib-soft" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
+      <filter id="rib-fine" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="1.2"/></filter>
+    </defs>
+    <g filter="url(#rib-soft)" fill="none" stroke-linecap="round">
+      <path d="M-100 380C300 120 640 620 1000 360S1620 120 1900 400" stroke="url(#rib-a)" stroke-width="86"/>
+      <path d="M-100 930C260 1140 700 700 1060 960S1660 1180 1900 880" stroke="url(#rib-b)" stroke-width="120"/>
+      <path d="M-100 640C400 500 760 900 1180 640S1700 500 1900 700" stroke="url(#rib-c)" stroke-width="54"/>
+      <path d="M-100 1220C420 1060 820 1380 1240 1180S1700 1040 1900 1240" stroke="url(#rib-a)" stroke-width="64"/>
+      <path d="M-100 120C380 260 760 -40 1160 140S1680 300 1900 80" stroke="url(#rib-b)" stroke-width="58"/>
+    </g>
+    <!-- Fine threads of light, for the glass to bend. -->
+    <g filter="url(#rib-fine)" fill="none" stroke-linecap="round" opacity=".55">
+      <path d="M-100 350C300 90 640 590 1000 330S1620 90 1900 370" stroke="url(#rib-a)" stroke-width="3"/>
+      <path d="M-100 425C300 165 640 665 1000 405S1620 165 1900 445" stroke="url(#rib-c)" stroke-width="2"/>
+      <path d="M-100 880C260 1090 700 650 1060 910S1660 1130 1900 830" stroke="url(#rib-b)" stroke-width="3"/>
+      <path d="M-100 985C260 1195 700 755 1060 1015S1660 1235 1900 935" stroke="url(#rib-a)" stroke-width="2"/>
+      <path d="M-100 660C400 520 760 920 1180 660S1700 520 1900 720" stroke="url(#rib-c)" stroke-width="2.5"/>
+      <path d="M-100 1195C420 1035 820 1355 1240 1155S1700 1015 1900 1215" stroke="url(#rib-b)" stroke-width="2"/>
+      <path d="M-100 150C380 290 760 -10 1160 170S1680 330 1900 110" stroke="url(#rib-a)" stroke-width="2.5"/>
+    </g>
+  </svg>
+</template>
+
+<section id="hero" class="asset">
+  <div class="scene" data-wall="-470,-300">
+    <div class="tablet glass"><img src="landscape.png" alt=""></div>
+    <div class="title glass ink">
+      <div class="tile glass dim"><svg class="icon"><use href="#i-prompt"/></svg></div>
+      <div>
+        <h1>PaperTerm</h1>
+        <p>A terminal for the reMarkable Paper Pro, with the Type Folio as its keyboard</p>
+      </div>
+    </div>
+    <div class="dock glass ink">
+      <span><svg class="icon"><use href="#i-keyboard"/></svg>Type Folio</span>
+      <span><svg class="icon"><use href="#i-turn"/></svg>Landscape</span>
+      <span><svg class="icon"><use href="#i-size"/></svg>Five sizes</span>
+      <span><svg class="icon"><use href="#i-moon"/></svg>Dark mode</span>
+    </div>
+  </div>
+</section>
+
+<section id="nav-install" class="asset pill" style="width: 98px"><div class="scene" data-wall="-60,-250"><div class="glass ink"><span>Install</span></div></div></section>
+<section id="nav-features" class="asset pill" style="width: 142px"><div class="scene" data-wall="-330,-260"><div class="glass ink"><span>What you get</span></div></div></section>
+<section id="nav-using" class="asset pill" style="width: 104px"><div class="scene" data-wall="-640,-230"><div class="glass ink"><span>Using it</span></div></div></section>
+<section id="nav-settings" class="asset pill" style="width: 108px"><div class="scene" data-wall="-930,-180"><div class="glass ink"><span>Settings</span></div></div></section>
+<section id="nav-building" class="asset pill" style="width: 108px"><div class="scene" data-wall="-1230,-130"><div class="glass ink"><span>Building</span></div></div></section>
+<section id="nav-releases" class="asset pill" style="width: 112px"><div class="scene" data-wall="-1560,-120"><div class="glass ink"><span>Releases</span></div></div></section>
+
+<section id="card-folio" class="asset card">
+  <div class="scene" data-wall="-90,-60"><div class="glass dim ink">
+    <header><div class="tile glass"><svg class="icon"><use href="#i-keyboard"/></svg></div><h2>Type on the Type Folio</h2></header>
+    <p>Shift, Caps Lock, Esc, Ctrl combinations, arrows and key repeat, as on a laptop. Keys reach the terminal only while it is the app in front, so nothing typed into a notebook lands in a shell.</p>
+  </div></div>
+</section>
+<section id="card-landscape" class="asset card">
+  <div class="scene" data-wall="-1250,-40"><div class="glass dim ink">
+    <header><div class="tile glass"><svg class="icon"><use href="#i-turn"/></svg></div><h2>Landscape from the first frame</h2></header>
+    <p>PaperTerm follows the way the tablet is turned, and opens that way. In the Type Folio that is 90 columns by 31 rows at the default size.</p>
+  </div></div>
+</section>
+<section id="card-eink" class="asset card">
+  <div class="scene" data-wall="-110,-560"><div class="glass dim ink">
+    <header><div class="tile glass"><svg class="icon"><use href="#i-ink"/></svg></div><h2>Made for e-ink</h2></header>
+    <p>Only the cells that change are refreshed, so typing does not flash the page. Text is pure black and white, and coloured highlights become solid blocks, because the panel shows no colour at the speed typing needs.</p>
+  </div></div>
+</section>
+<section id="card-sizes" class="asset card">
+  <div class="scene" data-wall="-1260,-500"><div class="glass dim ink">
+    <header><div class="tile glass"><svg class="icon"><use href="#i-size"/></svg></div><h2>Five sizes, light or dark</h2></header>
+    <p>JetBrains Mono from 180 columns across down to 67, and a dark mode. Both are changed from the bar and remembered for the next start.</p>
+  </div></div>
+</section>
+<section id="card-keyboard" class="asset card">
+  <div class="scene" data-wall="-80,-1080"><div class="glass dim ink">
+    <header><div class="tile glass"><svg class="icon"><use href="#i-fold"/></svg></div><h2>A keyboard that folds away</h2></header>
+    <p>The on-screen keyboard folds into a slim bar and gives its space to the terminal. With a Type Folio attached it starts out folded.</p>
+  </div></div>
+</section>
+<section id="card-terminal" class="asset card">
+  <div class="scene" data-wall="-1270,-1040"><div class="glass dim ink">
+    <header><div class="tile glass"><svg class="icon"><use href="#i-layers"/></svg></div><h2>A real terminal underneath</h2></header>
+    <p>Built on <code>alacritty_terminal</code>, the core of Alacritty, and known to programs as <code>xterm-256color</code>. Drag a finger to scroll back through 5000 lines.</p>
+  </div></div>
+</section>
+
+<section id="screens" class="asset">
+  <div class="scene" data-wall="-300,-560">
+    <figure style="left: 22px">
+      <div class="tablet glass"><img src="keyboard.png" alt=""></div>
+      <div class="caption glass dim ink"><span>The on-screen keyboard, one tap on <b>kbd</b> away</span></div>
+    </figure>
+    <figure style="left: 440px">
+      <div class="tablet glass"><img src="dark.png" alt=""></div>
+      <div class="caption glass dim ink"><span>Dark mode</span></div>
+    </figure>
+  </div>
+</section>
+
+<section id="sizes" class="asset">
+  <div class="scene" data-wall="-520,-900">
+    <div class="strip glass"><img src="sizes.png" alt=""></div>
+    <div class="caption glass dim ink"><span>The five sizes, across the full width of the screen in landscape</span></div>
+  </div>
+</section>
+
+<script>
+  // Show the picture named after the # in the address.
+  const shown = document.getElementById(location.hash.slice(1));
+  shown.classList.add("shown");
+
+  // Its scene gets the wallpaper, moved to the part of it the scene shows.
+  for (const scene of shown.querySelectorAll(".scene")) {
+    const [x, y] = scene.dataset.wall.split(",");
+    const wall = document.createElement("div");
+    wall.className = "wall";
+    wall.style.left = x + "px";
+    wall.style.top = y + "px";
+    wall.append(document.getElementById("ribbons").content.cloneNode(true));
+    scene.prepend(wall);
+  }
+
+  // Real glass bends light at its rim. For one piece of glass this draws a
+  // map of which way and how far (red: across, green: down, grey: not at
+  // all) and returns a filter that moves what is behind the glass that way:
+  // near the rim you see what lies a little further in.
+  function lens(glass, id) {
+    const w = glass.offsetWidth, h = glass.offsetHeight;
+    const style = getComputedStyle(glass);
+    const r = Math.min(parseFloat(style.borderTopLeftRadius) || 0, w / 2, h / 2);
+    const rim = Math.min(parseFloat(style.getPropertyValue("--rim")) || 16, w / 2, h / 2);
+    const reach = rim * 0.48;   // under half the rim, so the picture never folds over itself
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const context = canvas.getContext("2d");
+    const map = context.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        // How deep inside the rounded rectangle this point is, and the way out.
+        const px = x + 0.5 - w / 2, py = y + 0.5 - h / 2;
+        const qx = Math.abs(px) - (w / 2 - r), qy = Math.abs(py) - (h / 2 - r);
+        const sx = px < 0 ? -1 : 1, sy = py < 0 ? -1 : 1;
+        let depth, outX, outY;
+        if (qx > 0 && qy > 0) {
+          const length = Math.hypot(qx, qy);
+          depth = r - length; outX = sx * qx / length; outY = sy * qy / length;
+        } else if (qx > qy) {
+          depth = r - qx; outX = sx; outY = 0;
+        } else {
+          depth = r - qy; outX = 0; outY = sy;
+        }
+        const pull = depth < rim ? (1 - Math.max(depth, 0) / rim) ** 2 : 0;
+        const i = 4 * (y * w + x);
+        map.data[i] = 127.5 - 127.5 * outX * pull;
+        map.data[i + 1] = 127.5 - 127.5 * outY * pull;
+        map.data[i + 2] = 127.5;
+        map.data[i + 3] = 255;
+      }
+    }
+    context.putImageData(map, 0, 0);
+    // In these units the scale is a share of the box's diagonal over √2.
+    const scale = 2 * reach / (Math.hypot(w, h) / Math.SQRT2);
+    document.getElementById("defs").insertAdjacentHTML("beforeend",
+      `<filter id="${id}" x="0" y="0" width="1" height="1" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+        <feImage href="${canvas.toDataURL()}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map"/>
+        <feDisplacementMap in="SourceGraphic" in2="map" scale="${scale}" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>`);
+    return `url(#${id})`;
+  }
+
+  // Every piece of glass in the picture gets its layers, under whatever it
+  // holds.
+  let count = 0;
+  for (const glass of shown.querySelectorAll(".glass")) {
+    glass.style.setProperty("--lens", lens(glass, "lens-" + count++));
+    glass.insertAdjacentHTML("afterbegin", '<i class="g g-frost"></i><i class="g g-shine"></i><i class="g g-rim"></i>');
+  }
+</script>
+</body>
+</html>

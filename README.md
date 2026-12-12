@@ -1,16 +1,15 @@
-<div align="center">
+<p align="center">
+<img src="docs/hero.webp" width="860" alt="PaperTerm: a terminal for the reMarkable Paper Pro, with the Type Folio as its keyboard. A shell session fills the tablet's screen in landscape, above a slim bar of keys.">
+</p>
 
-<img src="icon.png" width="84" alt="">
-
-# PaperTerm
-
-**A terminal for the reMarkable Paper Pro, with the Type Folio as its keyboard.**
-
-[Install](#install) · [What you get](#what-you-get) · [Using it](#using-it) · [Settings](#settings) · [Building](#building) · [Releases](https://github.com/TianyuDu/paperterm/releases)
-
-<img src="docs/landscape.png" width="860" alt="PaperTerm in landscape: a shell session above a slim bar of keys">
-
-</div>
+<p align="center">
+<a href="#install"><img src="docs/nav-install.webp" height="52" alt="Install"></a>
+<a href="#what-you-get"><img src="docs/nav-features.webp" height="52" alt="What you get"></a>
+<a href="#using-it"><img src="docs/nav-using.webp" height="52" alt="Using it"></a>
+<a href="#settings"><img src="docs/nav-settings.webp" height="52" alt="Settings"></a>
+<a href="#building"><img src="docs/nav-building.webp" height="52" alt="Building"></a>
+<a href="https://github.com/TianyuDu/paperterm/releases"><img src="docs/nav-releases.webp" height="52" alt="Releases"></a>
+</p>
 
 PaperTerm runs a shell on the tablet itself, as root, and draws it on e-ink,
 refreshing only the characters that change. Opened with the tablet in the Type
@@ -23,57 +22,23 @@ sizes, a dark mode and an on-screen keyboard that folds away.
 
 ## What you get
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<b>Type on the Type Folio</b><br>
-Shift, Caps Lock, Esc, Ctrl combinations, arrows and key repeat, as on a laptop. Keys reach the terminal only while it is the app in front, so nothing typed into a notebook lands in a shell.
-</td>
-<td width="50%" valign="top">
-<b>Landscape from the first frame</b><br>
-PaperTerm follows the way the tablet is turned, and opens that way. In the Type Folio that is 90 columns by 31 rows at the default size.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<b>Made for e-ink</b><br>
-Only the cells that change are refreshed, so typing does not flash the page. Text is pure black and white, and coloured highlights become solid blocks, because the panel shows no colour at the speed typing needs.
-</td>
-<td valign="top">
-<b>Five sizes, light or dark</b><br>
-JetBrains Mono from 180 columns across down to 67, and a dark mode. Both are changed from the bar and remembered for the next start.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<b>A keyboard that folds away</b><br>
-The on-screen keyboard folds into a slim bar and gives its space to the terminal. With a Type Folio attached it starts out folded.
-</td>
-<td valign="top">
-<b>A real terminal underneath</b><br>
-Built on <code>alacritty_terminal</code>, the core of Alacritty, and known to programs as <code>xterm-256color</code>. Drag a finger to scroll back through 5000 lines.
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="50%"><img src="docs/keyboard.png" alt="The full on-screen keyboard below a shorter terminal"></td>
-<td width="50%"><img src="docs/dark.png" alt="The same session in white on black"></td>
-</tr>
-<tr>
-<td align="center">The on-screen keyboard, one tap on <code>kbd</code> away</td>
-<td align="center">Dark mode</td>
-</tr>
-</table>
-
 <p align="center">
-<img src="docs/sizes.png" width="860" alt="One line of text in each of the five sizes"><br>
-<sub>The five sizes, across the full width of the screen in landscape</sub>
+<img src="docs/card-folio.webp" width="412" alt="Type on the Type Folio. Shift, Caps Lock, Esc, Ctrl combinations, arrows and key repeat, as on a laptop. Keys reach the terminal only while it is the app in front, so nothing typed into a notebook lands in a shell."><img src="docs/card-landscape.webp" width="412" alt="Landscape from the first frame. PaperTerm follows the way the tablet is turned, and opens that way. In the Type Folio that is 90 columns by 31 rows at the default size."><br>
+<img src="docs/card-eink.webp" width="412" alt="Made for e-ink. Only the cells that change are refreshed, so typing does not flash the page. Text is pure black and white, and coloured highlights become solid blocks, because the panel shows no colour at the speed typing needs."><img src="docs/card-sizes.webp" width="412" alt="Five sizes, light or dark. JetBrains Mono from 180 columns across down to 67, and a dark mode. Both are changed from the bar and remembered for the next start."><br>
+<img src="docs/card-keyboard.webp" width="412" alt="A keyboard that folds away. The on-screen keyboard folds into a slim bar and gives its space to the terminal. With a Type Folio attached it starts out folded."><img src="docs/card-terminal.webp" width="412" alt="A real terminal underneath. Built on alacritty_terminal, the core of Alacritty, and known to programs as xterm-256color. Drag a finger to scroll back through 5000 lines.">
 </p>
 
-<sub>These pictures are drawn by PaperTerm's own code from a scripted session,
-with a frame added. They are not photographs of a tablet.</sub>
+<p align="center">
+<img src="docs/screens.webp" width="860" alt="Two more screens: the full on-screen keyboard below a shorter terminal, one tap on kbd away, and the same session in dark mode, white on black.">
+</p>
+
+<p align="center">
+<img src="docs/sizes.webp" width="860" alt="One line of text in each of the five sizes, across the full width of the screen in landscape: 12x24 is 180 columns, 16x32 is 135, 20x40 is 108, 24x48 is 90 and 32x64 is 67.">
+</p>
+
+<sub>The terminal screens in these pictures are drawn by PaperTerm's own code
+from a scripted session. The glass around them is decoration, and none of it
+is a photograph of a tablet.</sub>
 
 ## Install
 
@@ -297,7 +262,9 @@ AppLoad reads the manifest when it starts, so a changed
 `external.manifest.json` also needs AppLoad's reload button.
 
 `cargo test` runs the tests on the computer you build on. One of them draws
-the pictures on this page; `tools/readme-pictures.sh` saves them into `docs/`.
+the terminal screens in the pictures on this page. `tools/readme-pictures.sh`
+has Chrome set them in glass, as laid out in `tools/readme-pictures.html`, and
+saves the pictures into `docs/`.
 
 ## Credits and licence
 

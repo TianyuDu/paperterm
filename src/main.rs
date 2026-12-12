@@ -758,7 +758,7 @@ mod tests {
 
     /// The screens shown in the README, drawn the way PaperTerm draws them.
     /// With PAPERTERM_TEST_DUMP set they are saved like the others, and
-    /// tools/dump2png.py turns them into the pictures in docs/.
+    /// tools/readme-pictures.sh makes the pictures in docs/ from them.
     #[test]
     fn readme_screens() {
         let (w, h) = (SCREEN_H, SCREEN_W); // on its side, as in the Type Folio
