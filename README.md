@@ -1,34 +1,237 @@
-# paperterm
+<div align="center">
 
-A terminal emulator for the reMarkable Paper Pro with **pixel-wise partial e-ink updates**.
+<img src="icon.png" width="84" alt="">
 
-Built on `alacritty_terminal` (alacritty's headless core: VTE parsing, PTY, grid,
-damage tracking) with a custom e-ink renderer speaking the qtfb shared-memory
-framebuffer protocol, packaged as an AppLoad (xovi) app.
+# PaperTerm
 
-## This fork
+**A terminal for the reMarkable Paper Pro, with the Type Folio as its keyboard.**
 
-This is a fork of [PaperTerm](https://github.com/maximerivest/paperterm). It
-adds:
+[Install](#install) · [What you get](#what-you-get) · [Using it](#using-it) · [Settings](#settings) · [Building](#building) · [Releases](https://github.com/TianyuDu/paperterm/releases)
 
-- **The Type Folio.** The keyboard types into the terminal, with Shift and
-  Caps Lock, Esc, Ctrl combinations, arrows and key repeat. Keys reach
-  PaperTerm only while it is the app in front. See
-  [Physical keyboards](#physical-keyboards).
-- **Landscape.** The terminal follows the way the tablet is turned, and starts
-  out that way. See [Orientation](#orientation).
-- **Fonts and colours.** JetBrains Mono in five sizes, a dark mode, and
-  black-and-white text that stays readable on e-ink. See [Font](#font) and
-  [Colours](#colours).
-- **A keyboard that gets out of the way.** The on-screen keyboard collapses
-  into a slim bar, and starts hidden when a physical keyboard is attached. See
-  [Hiding the keyboard](#hiding-the-keyboard).
+<img src="docs/landscape.png" width="860" alt="PaperTerm in landscape: a shell session above a slim bar of keys">
 
-It was developed on a Paper Pro with firmware 3.30 and AppLoad 0.6.0. To get
-it, see [Install](#install); the builds are on the
-[releases page](https://github.com/TianyuDu/paperterm/releases).
+</div>
 
-## Architecture
+PaperTerm runs a shell on the tablet itself, as root, and draws it on e-ink,
+refreshing only the characters that change. Opened with the tablet in the Type
+Folio, it starts in landscape, 90 columns wide, ready to type. From there the
+tablet's own `ssh` takes you to a bigger machine.
+
+This is a fork of [PaperTerm](https://github.com/maximerivest/paperterm) by
+Maxime Rivest. It adds the Type Folio, landscape, JetBrains Mono in five
+sizes, a dark mode and an on-screen keyboard that folds away.
+
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<b>Type on the Type Folio</b><br>
+Shift, Caps Lock, Esc, Ctrl combinations, arrows and key repeat, as on a laptop. Keys reach the terminal only while it is the app in front, so nothing typed into a notebook lands in a shell.
+</td>
+<td width="50%" valign="top">
+<b>Landscape from the first frame</b><br>
+PaperTerm follows the way the tablet is turned, and opens that way. In the Type Folio that is 90 columns by 31 rows at the default size.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<b>Made for e-ink</b><br>
+Only the cells that change are refreshed, so typing does not flash the page. Text is pure black and white, and coloured highlights become solid blocks, because the panel shows no colour at the speed typing needs.
+</td>
+<td valign="top">
+<b>Five sizes, light or dark</b><br>
+JetBrains Mono from 180 columns across down to 67, and a dark mode. Both are changed from the bar and remembered for the next start.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<b>A keyboard that folds away</b><br>
+The on-screen keyboard folds into a slim bar and gives its space to the terminal. With a Type Folio attached it starts out folded.
+</td>
+<td valign="top">
+<b>A real terminal underneath</b><br>
+Built on <code>alacritty_terminal</code>, the core of Alacritty, and known to programs as <code>xterm-256color</code>. Drag a finger to scroll back through 5000 lines.
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/keyboard.png" alt="The full on-screen keyboard below a shorter terminal"></td>
+<td width="50%"><img src="docs/dark.png" alt="The same session in white on black"></td>
+</tr>
+<tr>
+<td align="center">The on-screen keyboard, one tap on <code>kbd</code> away</td>
+<td align="center">Dark mode</td>
+</tr>
+</table>
+
+<p align="center">
+<img src="docs/sizes.png" width="860" alt="One line of text in each of the five sizes"><br>
+<sub>The five sizes, across the full width of the screen in landscape</sub>
+</p>
+
+<sub>These pictures are drawn by PaperTerm's own code from a scripted session,
+with a frame added. They are not photographs of a tablet.</sub>
+
+## Install
+
+You need a reMarkable Paper Pro set up with
+[remagic](https://github.com/maximerivest/remagic), which installs AppLoad.
+Landscape needs AppLoad 0.6.0 or newer.
+
+**1.** With the tablet connected, run this on a computer:
+
+```sh
+remagic -catalog https://raw.githubusercontent.com/TianyuDu/paperterm/master/catalog.json install paperterm
+```
+
+**2.** On the tablet, open AppLoad, tap Reload and open PaperTerm.
+
+To leave, run `exit` or use AppLoad's close gesture at the top centre of the
+screen.
+
+The same build is on the
+[releases page](https://github.com/TianyuDu/paperterm/releases) as a zip:
+unzip it into a folder named `paperterm` and run `remagic install ./paperterm`.
+
+> [!NOTE]
+> The remagic Store on the tablet, and `remagic install paperterm` without
+> `-catalog`, install the original PaperTerm instead, in place of this one.
+
+## Using it
+
+### The bar and the on-screen keyboard
+
+Tap `kbd`, the bottom-right key, to fold the on-screen keyboard into a slim
+bar and give its space to the terminal. Tap `kbd` again, in the same corner,
+to bring it back.
+
+| On the bar | What it does |
+|---|---|
+| `A-` `A+` | Step through the five sizes. At the ends they read `min` and `max`. |
+| `dark` / `light` | Switch the whole screen between black on white and white on black. |
+| `pgup` `pgdn` | Page Up and Page Down, for the program you are in. |
+| `rfsh` | Refresh the whole e-ink panel, for when traces of old text linger. |
+| `kbd` | Bring the on-screen keyboard back. |
+
+`pgup`, `pgdn`, `rfsh` and `kbd` sit in the same places on the full keyboard.
+There, `shift`, `ctrl` and `alt` apply to the next key when tapped once, lock
+when tapped twice and let go on the third tap.
+
+Drag a finger up or down over the terminal to scroll through the last 5000
+lines. Typing brings you back to the bottom.
+
+The size and the dark mode are remembered for the next start, in
+`~/.config/paperterm/state`. This is how much fits at each size, in columns
+by rows with the keyboard folded:
+
+| Size | Landscape | Portrait |
+|---|---|---|
+| `12x24` | 180 × 63 | 135 × 86 |
+| `16x32` | 135 × 47 | 101 × 64 |
+| `20x40` | 108 × 38 | 81 × 51 |
+| `24x48`, the default | 90 × 31 | 67 × 43 |
+| `32x64` | 67 × 23 | 50 × 32 |
+
+### The Type Folio
+
+The Type Folio works as a keyboard does on a computer, with the US layout:
+PaperTerm reads its keys itself, so Esc, Ctrl combinations and key repeat all
+behave. With it attached when PaperTerm starts, the on-screen keyboard starts
+folded; `kbd` brings it back.
+
+The Type Folio lacks a few keys a shell needs, so these stand in for them:
+
+| Keys | What you get |
+|---|---|
+| <kbd>Shift</kbd> + <kbd>Esc</kbd> | `~` |
+| <kbd>Right Alt</kbd> + <kbd>Esc</kbd> | `` ` `` |
+| The two keys right of <kbd>P</kbd> | `[` and `]`, or `{` and `}` with <kbd>Shift</kbd> |
+| <kbd>Shift</kbd> + <kbd>Backspace</kbd> | Delete forward |
+| <kbd>Shift</kbd> + <kbd>Tab</kbd> | Back-tab |
+| <kbd>Right Alt</kbd> + <kbd>↑</kbd> or <kbd>↓</kbd> | Page Up, Page Down |
+| <kbd>Right Alt</kbd> + <kbd>←</kbd> or <kbd>→</kbd> | Home, End |
+
+The keyboard still belongs to the tablet: a key reaches the shell only once
+AppLoad has confirmed that the PaperTerm window has the keyboard focus, so
+nothing typed into a notebook ends up in a terminal left open behind it. While
+you type here PaperTerm holds the keyboard for itself, so the tablet's own
+shortcuts stay out of the way, and gives it back at the first touch of the
+screen, pen or power button, or after ten seconds without a key. If typing
+does nothing, tap the terminal once to give it the focus.
+
+Any other keyboard the tablet recognises is read the same way, but only the
+Type Folio has been tried.
+
+### Orientation
+
+PaperTerm follows the tablet: turn it to landscape and the terminal and
+keyboard re-lay-out to fill the screen (running programs get a `SIGWINCH`).
+It also starts out the way the tablet is turned, so in the Type Folio it
+opens in landscape straight away.
+This relies on `"supportsRotation": true` in `external.manifest.json`, which
+makes AppLoad report rotation and leave the rotating to us.
+
+If AppLoad does not report rotation on your firmware, pin landscape instead:
+remove `supportsRotation` from the manifest and set
+`"PAPERTERM_ORIENTATION": "landscape"` in its `environment`. PaperTerm then
+asks AppLoad for a 2160x1620 framebuffer and no longer rotates. Do not combine
+the two settings.
+
+### Colours
+
+The Paper Pro's panel is a colour one, but in the fast refresh mode PaperTerm
+uses for typing it shows no colour: every colour comes out as an unsteady
+grey, as light as the colour is bright, so cyan or green text all but
+disappears. So PaperTerm draws in black and white only. Text of any colour is
+full-contrast ink on the page; a coloured or strongly contrasting background
+becomes a solid block with reversed text, so highlights and bars still stand
+out. Set `"PAPERTERM_COLORS": "exact"` to get the colours programs ask for
+instead.
+
+## Settings
+
+Settings go in the `environment` block of `external.manifest.json`, which is
+installed in `/home/root/xovi/exthome/appload/paperterm/`:
+
+```json
+"environment": {
+  "RUST_BACKTRACE": "1",
+  "PAPERTERM_FONT": "20x40"
+}
+```
+
+AppLoad reads the manifest when it starts, so after a change tap its Reload
+button and open PaperTerm again.
+
+| Setting | Value | What it does |
+|---|---|---|
+| `PAPERTERM_FONT` | `12x24`, `16x32`, `20x40`, `24x48` or `32x64` | The size to start in, until one has been chosen with `A-` and `A+`. The default is `24x48`. |
+| `PAPERTERM_TYPEFACE` | `spleen` | Use [Spleen](https://github.com/fcambus/spleen) throughout in place of JetBrains Mono. |
+| `PAPERTERM_COLORS` | `exact` | Draw the colours programs ask for. See [Colours](#colours). |
+| `PAPERTERM_KEYBOARD` | `shared` or `off` | `shared` never holds the keyboard for PaperTerm alone; `off` ignores physical keyboards. See [The Type Folio](#the-type-folio). |
+| `PAPERTERM_ORIENTATION` | `landscape` | Pin landscape. See [Orientation](#orientation). |
+| `PAPERTERM_SHELL` | A path | The shell to run. The default is `/usr/bin/bash`. |
+
+## Status
+
+This fork was developed and is used on a Paper Pro with firmware 3.30 and
+AppLoad 0.6.0, with the Type Folio.
+
+Tried by hand on the tablet: letters and symbols, Shift and Caps Lock, Esc,
+Enter, Backspace, arrows, Ctrl+C, key repeat, typing into a notebook with
+PaperTerm open behind it, and starting in landscape with the keyboard folded.
+
+Not yet tried by hand: Alt and Right Alt combinations, Shift+Tab, detaching
+the Type Folio while PaperTerm is open, and sleep and wake with it open.
+
+## How it works
+
+Built on `alacritty_terminal` (alacritty's headless core: VTE parsing, PTY,
+grid, damage tracking) with a custom e-ink renderer speaking the qtfb
+shared-memory framebuffer protocol, packaged as an AppLoad (xovi) app.
 
 ```
  shell (bash/ash)
@@ -49,70 +252,9 @@ it, see [Install](#install); the builds are on the
 Touch and pen input arrives over the same qtfb channel; the OSK is drawn by us
 and partial-updated so typing never flashes the screen. Physical keyboards are
 read from the kernel's input devices instead: see
-[Physical keyboards](#physical-keyboards).
+[The Type Folio](#the-type-folio).
 
-## Install
-
-This fork requires a reMarkable Paper Pro set up with
-[remagic](https://github.com/maximerivest/remagic), which installs AppLoad
-(0.6.0 or newer is needed for landscape). With the tablet connected, install
-PaperTerm from a computer:
-
-```sh
-remagic -catalog https://raw.githubusercontent.com/TianyuDu/paperterm/master/catalog.json install paperterm
-```
-
-Then open AppLoad on the tablet, tap Reload and open PaperTerm. Run `exit` or
-use AppLoad's top-center close gesture to leave. The app is installed at
-`/home/root/xovi/exthome/appload/paperterm/`.
-
-The same build is on the
-[releases page](https://github.com/TianyuDu/paperterm/releases) as a zip:
-unzip it into a folder named `paperterm` and run `remagic install ./paperterm`.
-
-The remagic Store on the tablet, and `remagic install paperterm` without
-`-catalog`, install the original PaperTerm instead, in place of this one.
-
-## Hiding the keyboard
-
-Tap `kbd` (bottom-right key) to collapse the on-screen keyboard into a slim
-bar and give its space to the terminal; tap `kbd` again, in the same corner,
-to bring it back. `pgup`, `pgdn` and `rfsh` stay where they are too. Useful
-with a physical keyboard.
-
-The bar also has `A-` and `A+`, which step the terminal through five
-font sizes (12x24, 16x32, 20x40, 24x48, 32x64), and `dark` / `light`, which
-switches the whole screen between black-on-white and white-on-black. Both are
-remembered for the next start, in `~/.config/paperterm/state`; until a size
-has been chosen, PaperTerm starts in the `PAPERTERM_FONT` size (default 24x48,
-which gives 90 columns in landscape and 67 in portrait).
-
-## Physical keyboards
-
-The Type Folio works as a keyboard does on a computer, with the US layout:
-PaperTerm reads its keys itself, so Esc, Ctrl combinations and auto-repeat
-all behave. `Shift`+`Tab` is back-tab and `Shift`+`Backspace` deletes
-forward. Right Alt with an arrow key gives `pgup`, `pgdn`, `home` and `end`.
-The Type Folio has no key for `` ` `` and `~`: `Shift`+`Esc` types `~` and
-Right Alt+`Esc` types `` ` ``. Its two keys right of `P` type `[` and `]`,
-and `{` and `}` with `Shift`. Any other keyboard the tablet recognises is
-read the same way, but only the Type Folio has been tried.
-
-With a keyboard attached when PaperTerm starts, the on-screen keyboard starts
-hidden; the `kbd` key brings it back.
-
-The keyboard still belongs to the tablet: a key reaches the shell only once
-AppLoad has confirmed that the PaperTerm window has the keyboard focus, so
-nothing typed into a notebook ends up in a terminal left open behind it. While
-you type here PaperTerm holds the keyboard for itself, so the tablet's own
-shortcuts stay out of the way, and gives it back at the first touch of the
-screen, pen or power button, or after ten seconds without a key. If typing
-does nothing, tap the terminal once to give it the focus.
-
-Set `"PAPERTERM_KEYBOARD": "shared"` in the manifest's `environment` to never
-hold the keyboard, or `"off"` to ignore physical keyboards.
-
-## Font
+### Fonts
 
 The typeface is [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono)
 Medium. The panel is drawn in pure black and white, so `tools/ttf2psf.py`
@@ -127,34 +269,7 @@ tools/ttf2psf.py JetBrainsMonoNL-Medium.ttf fonts/spleen-16x32.psfu 24x48 fonts/
 Box drawing and the symbols JetBrains Mono lacks come from
 [Spleen](https://github.com/fcambus/spleen), the second argument: its own
 12x24, 16x32 and 32x64 for those sizes, and 16x32 stretched for 20x40 and
-24x48. Set `"PAPERTERM_TYPEFACE": "spleen"` in the manifest's `environment`
-for Spleen throughout.
-
-## Colours
-
-The Paper Pro's panel is a colour one, but in the fast refresh mode PaperTerm
-uses for typing it shows no colour: every colour comes out as an unsteady
-grey, as light as the colour is bright, so cyan or green text all but
-disappears. So PaperTerm draws in black and white only. Text of any colour is
-full-contrast ink on the page; a coloured or strongly contrasting background
-becomes a solid block with reversed text, so highlights and bars still stand
-out. Set `"PAPERTERM_COLORS": "exact"` in the manifest's `environment` to get
-the colours programs ask for instead.
-
-## Orientation
-
-PaperTerm follows the tablet: turn it to landscape and the terminal and
-keyboard re-lay-out to fill the screen (running programs get a `SIGWINCH`).
-It also starts out the way the tablet is turned, so in the Type Folio it
-opens in landscape straight away.
-This relies on `"supportsRotation": true` in `external.manifest.json`, which
-makes AppLoad report rotation and leave the rotating to us.
-
-If AppLoad does not report rotation on your firmware, pin landscape instead:
-remove `supportsRotation` from the manifest and set
-`"PAPERTERM_ORIENTATION": "landscape"` in its `environment`. PaperTerm then
-asks AppLoad for a 2160x1620 framebuffer and no longer rotates. Do not combine
-the two settings.
+24x48.
 
 ## Building
 
@@ -181,17 +296,30 @@ scp -r dist/paperterm root@10.11.99.1:/home/root/xovi/exthome/appload/
 AppLoad reads the manifest when it starts, so a changed
 `external.manifest.json` also needs AppLoad's reload button.
 
----
+`cargo test` runs the tests on the computer you build on. One of them draws
+the pictures on this page; `tools/readme-pictures.sh` saves them into `docs/`.
 
-## The remagic family
+## Credits and licence
 
-Part of **[remagic](https://github.com/maximerivest/remagic)** — tools to make your
-reMarkable Paper Pro magical:
+PaperTerm is by [Maxime Rivest](https://github.com/maximerivest), and is part
+of the **[remagic](https://github.com/maximerivest/remagic)** family of tools
+for the reMarkable Paper Pro:
 
-- **[remagic](https://github.com/maximerivest/remagic)** — one-command installer:
-  developer mode → AppLoad → your apps.
-- **[riddle](https://github.com/maximerivest/riddle)** — an enchanted diary that
-  writes back.
-- **paperterm** — this terminal emulator.
-- **[quill](https://github.com/maximerivest/quill)** — the takeover display host for
-  instant-ink apps.
+- **[remagic](https://github.com/maximerivest/remagic)**: the one-command
+  installer, from developer mode to AppLoad to your apps.
+- **[riddle](https://github.com/maximerivest/riddle)**: an enchanted diary
+  that writes back.
+- **[paperterm](https://github.com/maximerivest/paperterm)**: the original of
+  this terminal.
+- **[quill](https://github.com/maximerivest/quill)**: the takeover display
+  host for instant-ink apps.
+
+It stands on [alacritty_terminal](https://github.com/alacritty/alacritty),
+on [AppLoad](https://github.com/asivery/rm-appload) and
+[xovi](https://github.com/asivery/xovi) by asivery, and on the
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) and
+[Spleen](https://github.com/fcambus/spleen) typefaces.
+
+The code is under the [MIT licence](LICENSE). The fonts keep their own:
+[JetBrains Mono](fonts/LICENSE.jetbrains-mono) the SIL Open Font License 1.1,
+[Spleen](fonts/LICENSE.spleen) the BSD 2-Clause.

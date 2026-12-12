@@ -756,6 +756,97 @@ mod tests {
         }
     }
 
+    /// The screens shown in the README, drawn the way PaperTerm draws them.
+    /// With PAPERTERM_TEST_DUMP set they are saved like the others, and
+    /// tools/dump2png.py turns them into the pictures in docs/.
+    #[test]
+    fn readme_screens() {
+        let (w, h) = (SCREEN_H, SCREEN_W); // on its side, as in the Type Folio
+        let prompt = "root@imx8mm-ferrari:~# ";
+        let welcome = [
+            "╭──────────────────────────────────────────────────────────╮",
+            "│                                                          │",
+            "│   \x1b[1mPaperTerm\x1b[0m                                              │",
+            "│   a real terminal for the reMarkable Paper Pro           │",
+            "│                                                          │",
+            "│   ✓ Type Folio keyboard         ✓ landscape              │",
+            "│   ✓ five font sizes             ✓ dark mode              │",
+            "│                                                          │",
+            "╰──────────────────────────────────────────────────────────╯",
+        ];
+        let keys = [
+            "\x1b[1mOn the Type Folio\x1b[0m",
+            "",
+            "  Shift + Esc          ~                   Right Alt + ↑ ↓     page up, page down",
+            "  Right Alt + Esc      `                   Right Alt + ← →     home, end",
+            "  Shift + Backspace    delete forward      Shift + Tab         back-tab",
+            "",
+        ];
+        for (name, kbd_hidden, dark) in [
+            ("readme-landscape", true, false),
+            ("readme-dark", true, true),
+            ("readme-keyboard", false, false),
+        ] {
+            let s = Settings { font: 3, kbd_hidden, dark };
+            let (font, area, kbd) = layout(w, h, s).unwrap();
+            let mut canvas = Canvas::new(w, h, dark);
+            kbd.draw_all(&mut canvas, &font);
+
+            // What the shell would print: the size is this screen's own.
+            let mut session = format!("{prompt}cat welcome\r\n{}\r\n", welcome.join("\r\n"));
+            session += &format!("{prompt}cat keys\r\n{}\r\n", keys.join("\r\n"));
+            session += &format!("{prompt}stty size\r\n{} {}\r\n", area.rows, area.cols);
+            session += &format!("{prompt}echo $TERM\r\nxterm-256color\r\n{prompt}");
+
+            let (events, _) = mpsc::channel();
+            let size = GridSize { cols: area.cols, lines: area.rows };
+            let mut term = Term::new(Config::default(), &size, Listener(events));
+            let mut parser: Processor<StdSyncHandler> = Processor::new();
+            parser.advance(&mut term, session.as_bytes());
+            let palette = palette::Palette::new(dark, false);
+            for row in 0..area.rows {
+                render::draw_line(&mut canvas, &font, &palette, &term, &area, row, 0, area.cols - 1);
+            }
+            dump(&canvas, name);
+
+            // It all fits, down to the last prompt, and every symbol has a glyph.
+            let cursor = term.grid().cursor.point;
+            let lines = welcome.len() + keys.len() + 6;
+            assert_eq!((cursor.line.0 as usize, cursor.column.0), (lines, prompt.len()));
+            assert!(lines < area.rows);
+            for c in (welcome.concat() + &keys.concat()).chars().filter(|c| !c.is_ascii()) {
+                assert!(font.glyph(c) != font.glyph('?'), "no glyph for {c:?}");
+            }
+        }
+
+        // The five sizes, one line each, and the README's table of them:
+        // columns and rows with the keyboard hidden, on its side and upright.
+        let table = [
+            ((180, 63), (135, 86)),
+            ((135, 47), (101, 64)),
+            ((108, 38), (81, 51)),
+            ((90, 31), (67, 43)),
+            ((67, 23), (50, 32)),
+        ];
+        let line = |cols: usize, name: &str| {
+            format!("{name}  {cols} columns  The quick brown fox jumps over the lazy dog")
+        };
+        let mut canvas = Canvas::new(w, 24 + 32 + 40 + 48 + 64 + 6 * 28, false);
+        let mut y = 28;
+        for (index, name) in FONT_NAMES.iter().enumerate() {
+            let s = Settings { font: index, kbd_hidden: true, dark: false };
+            let (font, area, _) = layout(w, h, s).unwrap();
+            let (_, upright, _) = layout(h, w, s).unwrap();
+            assert_eq!(((area.cols, area.rows), (upright.cols, upright.rows)), table[index]);
+            let text = line(area.cols, name);
+            assert!(text.len() <= area.cols);
+            render::draw_text(&mut canvas, &font, 28, y, &text, render::BLACK, render::WHITE);
+            y += font.height + 28;
+        }
+        assert_eq!(y, canvas.h);
+        dump(&canvas, "readme-sizes");
+    }
+
     #[test]
     fn bar_key_switches_dark_mode() {
         let (w, h) = (SCREEN_W, SCREEN_H);
